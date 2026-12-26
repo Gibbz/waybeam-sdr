@@ -34,8 +34,8 @@ void mt_unpack(const uint32_t *buf, size_t words, bool both, bool &odd, bool &sk
   const size_t per = both ? 2 : 1; // words a sample
   while (words - i >= per) {
     const size_t m = std::min((words - i) / per, bank.size() - fill);
-    const uint32_t *__restrict from = buf + i;
-    uint64_t *__restrict to = bank.data() + fill;
+    const uint32_t *from = buf + i;
+    uint64_t *to = bank.data() + fill;
     if (both)
       for (size_t k = 0; k < m; k++)
         to[k] = mt_iq12(from[2 * k]) | (mt_iq12(from[2 * k + 1]) << 24);
