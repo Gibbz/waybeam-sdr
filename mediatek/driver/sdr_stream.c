@@ -883,8 +883,8 @@ static int sdr_txs_thread(void *arg)
 		if (n)
 			idle = jiffies + SDR_TXS_IDLE;
 		if (!end)
-			end = stop == 2 ? 2 : time_after(jiffies, idle) ? 6 : sdr_tx_lost(s) ? 7 : 0;
-		/* Only now: that look at the A-die, every 10 ms, takes long enough to spoil the place of a packet */
+			end = stop == 2 ? 2 : time_after(jiffies, idle) ? 6 : !rest && sdr_tx_lost(s) ? 7 : 0;
+		/* Only now, and not inside what goes over silence: that look at the A-die, every 10 ms, takes long enough to spoil a packet's place */
 		level = (u32)fed - sdr_txs_played(&where, mt76_rr(dev, mb + 48));
 		if (!end)
 			sdr_stat_note(level, true);

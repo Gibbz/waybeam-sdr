@@ -65,11 +65,10 @@
  	bool inside = false;	/* of a write(), REST before it changed */
  	unsigned long limit = jiffies + 2 * HZ, idle = jiffies + SDR_TXS_IDLE;	/* (a ring lasts 0.5 s at most) */
  	struct sdr_txs_pos where = {};
-@@ -884,10 +935,12 @@
- 			idle = jiffies + SDR_TXS_IDLE;
+@@ -885,9 +936,12 @@
  		if (!end)
- 			end = stop == 2 ? 2 : time_after(jiffies, idle) ? 6 : sdr_tx_lost(s) ? 7 : 0;
--		/* Only now: that look at the A-die, every 10 ms, takes long enough to spoil the place of a packet */
+ 			end = stop == 2 ? 2 : time_after(jiffies, idle) ? 6 : !rest && sdr_tx_lost(s) ? 7 : 0;
+ 		/* Only now, and not inside what goes over silence: that look at the A-die, every 10 ms, takes long enough to spoil a packet's place */
 +		look = ktime_get_raw_ns();
  		level = (u32)fed - sdr_txs_played(&where, mt76_rr(dev, mb + 48));
  		if (!end)
@@ -79,7 +78,7 @@
  		at = (lead || rest) && n && !end && where.begun ? sdr_txs_place(fed - level, fed, real, waiting, lead, rest) : fed;
  		if (at == fed && (end || level > sdr_txs.fill - sdr_dplay_arm ||
  				  (!lead && n < sdr_dplay_arm && level > sdr_txs.fill - 3 * sdr_dplay_arm && !stop))) {
-@@ -901,6 +954,8 @@
+@@ -901,6 +955,8 @@
  			end = 1;
  			continue;
  		}
@@ -88,7 +87,7 @@
  		tag = div_u64_rem(at, sdr_dplay_words, &pos) & 1 ? SDR_DPLAY_TAG : 0;
  		len = sdr_dplay_arm;
  		if (at < fed) {
-@@ -922,6 +977,24 @@
+@@ -922,6 +978,24 @@
  			continue;
  		}
  		limit = jiffies + 2 * HZ;
@@ -113,7 +112,7 @@
  		if (n) {
  			if (tail && at > real) {
  				r->gaps++;
-@@ -937,6 +1010,10 @@
+@@ -937,6 +1011,10 @@
  		}
  		inside = rest;
  		tail += n;
@@ -124,7 +123,7 @@
  		smp_store_release(&sdr_txs.tail, tail);
  		wake_up_interruptible(&sdr_txs_wq);
  	}
-@@ -972,6 +1049,12 @@
+@@ -972,6 +1050,12 @@
  	if (IS_ERR(t))
  		return PTR_ERR(t);
  	memset(&sdr_txs, 0, sizeof(sdr_txs));
@@ -137,7 +136,7 @@
  	sdr_txs.period = period;
  	sdr_txs.fill = sdr_txs_fill(rate);
  	cpumask_copy(&sdr_txs.cpus, current->cpus_ptr);
-@@ -1055,6 +1138,10 @@
+@@ -1055,6 +1139,10 @@
  			    copy_from_user(sdr_txs_fifo, ub + done + first * 4, (n - first) * 4)) {
  				ret = -EFAULT;
  			} else {
@@ -148,7 +147,7 @@
  				smp_store_release(&sdr_txs.head, sdr_txs.head + n);
  				wake_up(&sdr_txs_feed);
  				done += n * 4;
-@@ -1564,6 +1651,13 @@
+@@ -1564,6 +1652,13 @@
  	s->up = true;
  	sdr_dbg = debugfs_create_dir("mt7921_sdr", NULL);
  	debugfs_create_file("phy", 0600, sdr_dbg, s, &sdr_dbg_phy_fops);
