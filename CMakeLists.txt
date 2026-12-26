@@ -105,6 +105,8 @@ add_executable(halve_test src/halve_test.cpp) # offline: the MediaTek cards' slo
 target_include_directories(halve_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
 add_executable(gain_track_test src/gain_track_test.cpp) # offline: which gain a bank had, on the MediaTek cards
 target_include_directories(gain_track_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
+add_executable(mt_words_test src/mt_words_test.cpp) # offline: the MediaTek cards' words into banks
+target_include_directories(mt_words_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
 add_executable(iqdsp_test src/iqdsp_test.cpp)
 target_link_libraries(iqdsp_test iqdsp)
 

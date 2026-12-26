@@ -48,6 +48,7 @@
 
 #include "halve.h"
 #include "mt_chip.h"
+#include "mt_words.h"
 #include "stream88xx.h"
 
 namespace wsdr {
@@ -71,9 +72,6 @@ std::string mt_mac() {
   std::getline(std::ifstream("/sys/module/mt7921e/parameters/sdr_mac"), m);
   return m.size() == 17 && m.find_first_not_of("0123456789abcdef:") == std::string::npos ? m : std::string();
 }
-
-// One card word: I [29:16], Q [13:0], 14-bit two's complement, bits 1:0 zero -> the 12-bit fields.
-inline uint64_t mt_iq12(uint32_t w) { return ((w >> 18) & 0xfffu) | (static_cast<uint64_t>((w >> 2) & 0xfffu) << 12); }
 } // namespace
 
 #if defined(__linux__) && !defined(__EMSCRIPTEN__)
@@ -620,25 +618,9 @@ void Receiver::mt_worker() {
           slow(slower1);
         continue;
       }
-      for (size_t i = 0; i < words; i++) {
-        const uint32_t w = buf[i];
-        if (both) {
-          odd = !odd;
-          if (skip_b) {
-            skip_b = false;
-            continue;
-          }
-          if (odd) {
-            half = w;
-            continue;
-          }
-          bank[fill++] = mt_iq12(half) | (mt_iq12(w) << 24);
-        } else {
-          bank[fill++] = mt_iq12(w);
-        }
-        if (fill == kBank)
-          full(gapped ? (waiting + 4. * static_cast<double>(words - 1 - i)) / kMtGappedBps : static_cast<double>(words - 1 - i) / (both ? 2 : 1) / fs);
-      }
+      mt_unpack(buf.data(), words, both, odd, skip_b, half, bank, fill, [&](size_t left) {
+        full(gapped ? (waiting + 4. * static_cast<double>(left)) / kMtGappedBps : static_cast<double>(left) / (both ? 2 : 1) / fs);
+      });
     }
     if (step_done && !grid)
       next_step(sweep_id);
