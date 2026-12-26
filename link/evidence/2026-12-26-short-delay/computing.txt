@@ -1,0 +1,8 @@
+# What computing a packet's I/Q takes a J4125 (make_time.py: Wifi5.modulate(), no radio), us: the link programs before this change and now, by turns, 5 rounds of 200 packets each; median, the rounds' medians, 99 %.
+# 7.53 MS/s is the MT7922's rate, 5.33 the MT7921's, the card in that computer.
+qam34 at 7.53 MS/s, 88 bytes         before   121 (rounds 120 to 121; 99 % 128)   now    91 (rounds 91 to 91; 99 % 100)
+qam34 at 7.53 MS/s, 1432 bytes       before   602 (rounds 601 to 602; 99 % 612)   now   429 (rounds 429 to 430; 99 % 436)
+qam34 at 5.33 MS/s, 88 bytes         before   151 (rounds 151 to 152; 99 % 160)   now    82 (rounds 82 to 82; 99 % 91)
+qam34 at 5.33 MS/s, 1432 bytes       before  1092 (rounds 1092 to 1093; 99 % 1101)   now   370 (rounds 369 to 370; 99 % 382)
+qam12 at 5.33 MS/s, 88 bytes         before   184 (rounds 184 to 185; 99 % 193)   now    93 (rounds 92 to 93; 99 % 101)
+qam12 at 5.33 MS/s, 1432 bytes       before  1540 (rounds 1539 to 1543; 99 % 1558)   now   523 (rounds 522 to 524; 99 % 532)
