@@ -2,7 +2,7 @@
 # Driver with MT7921_SDR_TX_LEAD (3072 and 1536 samples), as at the time: 7/10 of the ring had to stay; since then all but 7680 words, which only the MT7921's long packets notice.
 # Before (../2026-12-26-first-run): ping alone 7.5 ms, beside 4 Mbit/s 8.9.
 
-1. ping, ms
+1. ping, ms (means: 2.56, 9.88, 4.74 and 8.42; the runs before are given as means too)
 56 bytes, alone                        100 of 100 back, median 2.53, 90 % 2.71, 99 % 3.13, most 5.26
 1372 bytes, alone                      59 of 60 back, median 9.56, 90 % 9.80, 99 % 10.80, most 26.10
 56 bytes, beside 1 Mbit/s both ways    90 of 90 back, median 4.57, 90 % 6.42, 99 % 6.66, most 6.67

@@ -102,7 +102,7 @@ static inline int16_t fir(const int16_t *h, const int16_t *x, int n) { int32_t s
 #endif
 /* The whole way: PRE zeros, the frame, POST zeros, turned by CYC cycles a sample from the first zero on, then times UP / DOWN through H (NH taps, as scipy's upfirdn(H, x, UP, DOWN)).
  * H is scaled by 32767. In 16 bits, as a float for each of 11000 samples and 33 taps took a J4125 up to 1.3 ms a packet.
- * WORK: 2 * (PRE + frame + POST + 2 * (NH / UP + 1)) + NH + 2 * UP floats... see wtx_work(). Returns the samples written to OUT, or -1 (bad argument, too little room). */
+ * WORK: as many floats as wtx_work() says. Returns the samples written to OUT, or -1 (bad argument, too little room). */
 int wtx_work(int n, int mcs, int pre, int post, int nh, int up) { int t = wtx_samples(n, mcs); if (t < 0 || pre < 0 || post < 0 || nh < 1 || up < 1) return -1; int L = ((nh + up - 1) / up + 7) & ~7; return 2 * t + 2 * (pre + t + post + 2 * L) + up * L; }
 int wtx_frame(const uint8_t *pay, int n, int seq, int seed, int mcs, float rms, double cyc, int pre, int post, const float *h, int nh, int up, int down, float *work, int nwork, int16_t *out, int cap)
 {
