@@ -63,14 +63,19 @@ public:
   bool alive();
 
   unsigned long long transfers() const { return _xfers; }
+  // The last two transfers or more ran into their timeout, a second each: it has stopped answering. (One can
+  // pass.) What writes many registers back at the end, whatever fails, is to give up then
+  bool silent() const { return _timeouts >= 2; }
 
 private:
   uint32_t rd(uint16_t a, int len);
   void wr(uint16_t a, uint32_t v, int len);
+  void count(int r) { _xfers++, _timeouts = r == LIBUSB_ERROR_TIMEOUT ? _timeouts + 1 : 0; }
 
   libusb_device_handle *_h;
   size_t _cap;
   unsigned long long _xfers = 0;
+  unsigned _timeouts = 0; // in a row
 };
 
 std::string hex32(uint32_t v);
