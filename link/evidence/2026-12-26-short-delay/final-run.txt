@@ -1,0 +1,20 @@
+# The link on the air with the driver as merged (commit 4a5877a), 2026-12-26, 44 s: MT7922 (5825 MHz, lowest strength) and MT7921 (5745 MHz, strength 80), at close range, each heard by an RTL8812BU.
+# Against results.txt (same place, same channels, the same evening) two things in the driver differ: all but 7680 words of the ring stay, not 7/10, and the look at the A-die comes before the place of a packet.
+# One run each: what differs between the two can also be chance.
+
+1. ping, ms                            (mean in results.txt)
+56 bytes, alone                        99 of 100 back, mean 2.47 (2.56), median 2.44, 90 % 2.63, most 3.05
+672 bytes, alone                       60 of 60 back, mean 4.42, median 4.14, 90 % 4.32, most 21.20
+1372 bytes, alone                      59 of 60 back, mean 7.69 (9.88), median 7.65, 90 % 7.90, most 8.89
+56 bytes, beside 1 Mbit/s both ways    90 of 90 back, mean 3.00 (4.74), median 2.48, 90 % 5.46, most 6.26
+56 bytes, beside 4 Mbit/s both ways    90 of 90 back, mean 7.32 (8.42), median 7.32, 90 % 7.48, most 26.20
+
+2. UDP, 1400 bytes: lost of sent
+MT7922 -> MT7921's end   0 of 446 (1 Mbit/s), 0 of 1785 (4), 0 of 2500 (7)
+MT7921 -> MT7922's end   2 of 446 (1 Mbit/s), 1 of 1785 (4); asked for 7 Mbit/s 5.24 came, which is what its modulation carries
+
+3. The ends' own last lines
+a: {"end": "the time is over", "seconds": 44.3, "out": 6543, "out bytes": 7955099, "in": 5604, "lost": 8, "tuned": 4, "in bytes": 6050457, "dropped": 15, "damaged": 6, "lo_ppm": -3.32, "streams": [{"samples": 50808, "end": 1, "gaps": 21, "late": 0, "ring_low": 16285}, {"samples": 6935170, "end": 1, "gaps": 997, "late": 0, "ring_low": 15497}, {"samples": 36952416, "end": 1, "gaps": 3297, "late": 0, "ring_low": 15635}, {"samples": 20797022, "end": 1, "gaps": 1062, "late": 0, "ring_low": 16057}, {"samples": 415395, "end": 1, "gaps": 134, "late": 0, "ring_low": 17720}]}
+b: {"end": "the time is over", "seconds": 44.1, "in": 6534, "out": 5624, "lost": 0, "in bytes": 7954935, "out bytes": 6056413, "tuned": 3, "dropped": 615, "damaged": 0, "lo_ppm": 6.86, "streams": [{"samples": 34553, "end": 1, "gaps": 19, "late": 0, "ring_low": 15232}, {"samples": 811465, "end": 1, "gaps": 325, "late": 0, "ring_low": 14152}, {"samples": 13200344, "end": 1, "gaps": 1345, "late": 0, "ring_low": 9913}, {"samples": 36697139, "end": 1, "gaps": 1904, "late": 0, "ring_low": 10345}]}
+
+No stream broke off, no sample was late, and neither card played anything else than it was sent (it would be in the kernel log).

@@ -1,7 +1,7 @@
 # Packet sizes (wblink.py --mtu), 2026-12-26, NOTHING ON THE AIR: both ends with their cards, transmitters off, the packets themselves over a cable. latwblink.py notes when a packet came to the interface, the
 # driver with when.patch when its last sample would be played; lateval.py: medians for each end and their sum, ms. A ping on the air is that sum and
 # what the receivers take: about 0.9 ms for small packets (results.txt: 2.6 less 1.7). With that, small ones beside 4 Mbit/s: 8.2 here, 8.4 measured on the air (with the 7/10 rule). FOR LONG PACKETS IT DOES NOT
-# HOLD: 1372 bytes took 9.6 ms on the air, not 6.8 + 0.9; the 7/10 rule probably explains about 1.1 of the 1.9 ms, the rest isn't explained. So these are times of the sending ends, not pings. One run a size, 70 to 100 packets a line. The driver as merged.
+# HOLD for results.txt: 1372 bytes took 9.6 ms on the air, not 6.8 + 0.9; the 7/10 rule probably explains about 1.1 of the 1.9 ms, the rest isn't explained. With the driver as merged it took 7.7 (final-run.txt), as this predicts. Smaller packets (--mtu) were not on the air. One run a size, 70 to 100 packets a line. The driver as merged.
 mtu 1500
    small, alone               MT7922  0.87  MT7921  0.78  sum: mean  1.68 median  1.64 99 %  3.38 ms
    long (mtu, 1400 most)     MT7922  3.76  MT7921  2.96  sum: mean  6.81 median  6.73 99 %  7.99 ms
