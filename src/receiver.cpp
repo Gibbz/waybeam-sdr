@@ -514,6 +514,23 @@ void Receiver::worker() {
   uint32_t fault_cfg = 0;    // the settings generation of the run that faulted
   unsigned short_depth = 0; // the last shortfall of posted transfers reported
   bool stall_seen = false;  // a run of this worker met the RX-DMA stall (StreamCfg::rxdma_pulse_us, below)
+  const auto open_anew = [&](const char *after) { // in place; false: it failed, and the state says so
+    const std::string failed = std::string("re-open after ") + after + " failed: ";
+    set_state(RxState::Opening);
+    try {
+      reopen();
+      _hw_channel = 0; // (reopen() tuned it; tune again anyway, with the run's own settings)
+      std::lock_guard<std::mutex> l(_m);
+      _st.reopens++;
+      return true;
+    } catch (const OpenError &e) {
+      const bool lost = e.kind == OpenError::NotFound;
+      set_state(lost ? RxState::Lost : RxState::Error, failed + e.what(), lost ? RxGaveUp::AdapterLost : RxGaveUp::ReopenFailed);
+    } catch (const std::exception &e) {
+      set_state(RxState::Error, failed + e.what(), RxGaveUp::ReopenFailed);
+    }
+    return false;
+  };
   while (_active) {
     // Let a burst of setter calls settle before restarting.
     for (;;) {
@@ -529,6 +546,15 @@ void Receiver::worker() {
     if (!_active)
       break;
     _restart = false;
+    if (_s->reg().unrestored()) { // the last run ended on a silent chip: it answers again, or this finds out that it does not
+      if (_oo.sys_fd >= 0) {      // (a granted fd: whoever gave it opens it anew)
+        set_state(RxState::Lost, "adapter lost: it did not answer when the last run ended", RxGaveUp::AdapterLost);
+        break;
+      }
+      if (!open_anew("a run that ended on a silent chip"))
+        break;
+      after_fault = false;
+    }
     RxSettings cur;
     uint32_t gen, cfg;
     int step = -1; // sweep step of this run
@@ -786,21 +812,8 @@ void Receiver::worker() {
     if ((consecutive_faults == 2 || consecutive_faults == 4) && _oo.sys_fd < 0) {
       std::fprintf(stderr, "receiver: %d stream faults in a row, re-opening the adapter (%s)\n",
                    consecutive_faults, ss.error.c_str());
-      set_state(RxState::Opening);
-      try {
-        reopen();
-        _hw_channel = 0; // (reopen() tuned it; tune again anyway, with the run's own settings)
-        std::lock_guard<std::mutex> l(_m);
-        _st.reopens++;
-      } catch (const OpenError &e) {
-        const bool lost = e.kind == OpenError::NotFound;
-        set_state(lost ? RxState::Lost : RxState::Error, std::string("re-open after stream faults failed: ") + e.what(),
-                  lost ? RxGaveUp::AdapterLost : RxGaveUp::ReopenFailed);
+      if (!open_anew("stream faults"))
         break;
-      } catch (const std::exception &e) {
-        set_state(RxState::Error, std::string("re-open after stream faults failed: ") + e.what(), RxGaveUp::ReopenFailed);
-        break;
-      }
       continue;
     }
     after_fault = true;

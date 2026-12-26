@@ -140,7 +140,7 @@ void La8822b::restore() {
       else
         _r.w32(a, v);
     } catch (...) {
-      if (_r.silent())
+      if (_r.give_up())
         return;
     }
   }
@@ -217,7 +217,7 @@ void La8822c::restore() {
     try {
       _r.w32(it->first, it->second);
     } catch (...) {
-      if (_r.silent())
+      if (_r.give_up())
         return;
     }
   }

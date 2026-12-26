@@ -107,7 +107,7 @@ void C2hRxPath::restore() {
       else
         _r.w32(s.addr, s.value);
     } catch (...) {
-      if (_r.silent())
+      if (_r.give_up())
         return;
     }
   }

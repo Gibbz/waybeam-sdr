@@ -63,9 +63,12 @@ public:
   bool alive();
 
   unsigned long long transfers() const { return _xfers; }
-  // The last two transfers or more ran into their timeout, a second each: it has stopped answering. (One can
-  // pass.) What writes many registers back at the end, whatever fails, is to give up then
-  bool silent() const { return _timeouts >= 2; }
+  // For what writes many registers back at the end, whatever fails, after a write that did: true once the last
+  // two transfers or more ran into their timeout, a second each. The chip has stopped answering (one timeout can
+  // pass), and it is to stop there. unrestored() from then on: the next run would take what the last one set
+  // for the chip's own, so the adapter is opened anew first
+  bool give_up() { return _unrestored |= _timeouts >= 2, _timeouts >= 2; }
+  bool unrestored() const { return _unrestored; }
 
 private:
   uint32_t rd(uint16_t a, int len);
@@ -76,6 +79,7 @@ private:
   size_t _cap;
   unsigned long long _xfers = 0;
   unsigned _timeouts = 0; // in a row
+  bool _unrestored = false;
 };
 
 std::string hex32(uint32_t v);
