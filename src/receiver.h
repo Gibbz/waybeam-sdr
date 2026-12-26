@@ -108,7 +108,7 @@ const char *rx_state_name(RxState s);
 //   AdapterLost    the adapter went away (unplugged, or it stopped answering): open it again once it is back
 //   StreamFailing  five stream runs in a row failed (with the in-place re-opens between them)
 //   RetuneFailing  five retunes in a row failed
-//   ReopenFailed   an in-place re-open after stream faults failed
+//   ReopenFailed   an in-place re-open after stream faults or a silent chip failed
 enum class RxGaveUp { None, AdapterLost, StreamFailing, RetuneFailing, ReopenFailed };
 const char *rx_gave_up_name(RxGaveUp g);
 

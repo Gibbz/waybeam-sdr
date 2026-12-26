@@ -27,7 +27,7 @@ Reg::Reg(libusb_device_handle *h, bool superspeed) : _h(h), _cap(superspeed ? 50
 uint32_t Reg::rd(uint16_t a, int len) {
   uint8_t b[4] = {0, 0, 0, 0};
   int r = libusb_control_transfer(_h, 0xC0, kReq, a, 0, b, static_cast<uint16_t>(len), kTimeoutMs);
-  _xfers++;
+  count(r);
   if (r != len)
     throw UsbError("read " + hex32(a) + " failed: " + libusb_error_name(r), r);
   uint32_t v = 0;
@@ -39,7 +39,7 @@ void Reg::wr(uint16_t a, uint32_t v, int len) {
   uint8_t b[4];
   std::memcpy(b, &v, 4);
   int r = libusb_control_transfer(_h, 0x40, kReq, a, 0, b, static_cast<uint16_t>(len), kTimeoutMs);
-  _xfers++;
+  count(r);
   if (r != len)
     throw UsbError("write " + hex32(a) + " failed: " + libusb_error_name(r), r);
 }
@@ -49,7 +49,7 @@ void Reg::block_read(uint16_t a, void *buf, size_t n) {
     throw std::invalid_argument("block_read beyond EP0 cap");
   int r = libusb_control_transfer(_h, 0xC0, kReq, a, 0, static_cast<unsigned char *>(buf),
                                   static_cast<uint16_t>(n), kTimeoutMs);
-  _xfers++;
+  count(r);
   if (r != static_cast<int>(n))
     throw UsbError("block read " + hex32(a) + " failed: " + libusb_error_name(r), r);
 }
@@ -60,7 +60,7 @@ void Reg::block_write(uint16_t a, const void *buf, size_t n) {
   int r = libusb_control_transfer(_h, 0x40, kReq, a, 0,
                                   const_cast<unsigned char *>(static_cast<const unsigned char *>(buf)),
                                   static_cast<uint16_t>(n), kTimeoutMs);
-  _xfers++;
+  count(r);
   if (r != static_cast<int>(n))
     throw UsbError("block write " + hex32(a) + " failed: " + libusb_error_name(r), r);
 }
