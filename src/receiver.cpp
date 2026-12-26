@@ -546,14 +546,14 @@ void Receiver::worker() {
     if (!_active)
       break;
     _restart = false;
-    if (_s->reg().unrestored()) { // the last run ended on a silent chip: it answers again, or this finds out that it does not
-      if (_oo.sys_fd >= 0) {      // (a granted fd: whoever gave it opens it anew)
+    if (_s->reg().unrestored()) { // the last run ended on a silent chip
+      if (_oo.sys_fd >= 0 || !_s->reg().alive()) { // (a granted fd: whoever gave it opens it anew)
         set_state(RxState::Lost, "adapter lost: it did not answer when the last run ended", RxGaveUp::AdapterLost);
         break;
       }
       if (!open_anew("a run that ended on a silent chip"))
         break;
-      after_fault = false;
+      after_fault = warm = false;
     }
     RxSettings cur;
     uint32_t gen, cfg;

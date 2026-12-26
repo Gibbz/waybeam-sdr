@@ -65,7 +65,7 @@ public:
   unsigned long long transfers() const { return _xfers; }
   // For what writes many registers back at the end, whatever fails, after a write that did: true once the last
   // two transfers or more ran into their timeout, a second each. The chip has stopped answering (one timeout can
-  // pass), and it is to stop there. unrestored() from then on: the next run would take what the last one set
+  // pass, and leaves its one register as it is), and it is to stop there. unrestored() from then on: the next run would take what the last one set
   // for the chip's own, so the adapter is opened anew first
   bool give_up() { return _unrestored |= _timeouts >= 2, _timeouts >= 2; }
   bool unrestored() const { return _unrestored; }
