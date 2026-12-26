@@ -660,4 +660,4 @@ loss is reported and the stream restarts once.
 
 ## 2026-12-26 — The radio link answers sooner
 - Ping over the link 2.6 ms instead of 7.5 with nothing else on it, once on the air for 44 s (`link/evidence/2026-12-26-short-delay/`); beside 4 Mbit/s both ways 8.4 instead of 8.9. By `MT7921_SDR_TX_LEAD` in the driver.
-- `link/wifi_tx.c` codes 64 bits at a time and filters in 16 bits: 1400 bytes take a J4125 0.52 instead of 1.54 ms (16-QAM 1/2). The frames are the same, bit by bit, before the filter.
+- `link/wifi_tx.c` codes 64 bits at a time and filters in 16 bits: 1400 bytes take a J4125 0.52 instead of 1.54 ms (16-QAM 1/2 at 5.333 MS/s; `computing.txt` there). The frames are the same, bit by bit, before the filter.

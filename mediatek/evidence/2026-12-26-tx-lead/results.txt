@@ -3,6 +3,8 @@
 # taken, no write() torn, and the sum of what the card played is right. Kinds: small 2000 samples every 4 to 12 ms; mix 2000 to 11401 every 1.5 to 6; busy 7600 or 11401 every 0.2 to 2.2; link: a 1400-byte packet
 # of the link every 4 to 20 ms; cont: written as fast as taken, by a program without priority (with every core busy it comes late, with the setting or without)
 
+# Sections 1 and 2: the driver as merged (all but 7680 words of the ring stay).
+
 1. Every core busy (a program that counts, on each)
 MT7922
 ok   load 7.50 MS/s lead 3072 small      496 writes,    496 after silence (496 over it): mean 0.52, 99 % under 0.75, most 0.73 ms; end 1, +0 samples, 495 gaps, late 0, ring low 19553, thread 19 % 
