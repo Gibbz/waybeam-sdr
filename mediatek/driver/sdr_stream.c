@@ -876,7 +876,6 @@ static int sdr_txs_thread(void *arg)
 			WRITE_ONCE(s->dead, true);
 			break;
 		}
-		level = (u32)fed - sdr_txs_played(&where, mt76_rr(dev, mb + 48));
 		stop = smp_load_acquire(&sdr_txs.stop);	/* before the head, which stays where it is after that */
 		waiting = smp_load_acquire(&sdr_txs.head) - tail;
 		n = min(waiting, sdr_dplay_arm);
@@ -885,6 +884,8 @@ static int sdr_txs_thread(void *arg)
 			idle = jiffies + SDR_TXS_IDLE;
 		if (!end)
 			end = stop == 2 ? 2 : time_after(jiffies, idle) ? 6 : sdr_tx_lost(s) ? 7 : 0;
+		/* Only now: that look at the A-die, every 10 ms, takes long enough to spoil the place of a packet */
+		level = (u32)fed - sdr_txs_played(&where, mt76_rr(dev, mb + 48));
 		if (!end)
 			sdr_stat_note(level, true);
 		at = (lead || rest) && n && !end && where.begun ? sdr_txs_place(fed - level, fed, real, waiting, lead, rest) : fed;
