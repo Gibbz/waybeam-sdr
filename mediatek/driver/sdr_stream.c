@@ -359,7 +359,7 @@ static bool sdr_tx_adie_on(struct mt7921_sdr *s)
 static unsigned long sdr_tx_look;	/* jiffies of the next look */
 
 /* For the feeders, while the program plays: has the PHY switched the transmitter off by itself? The A-die tells. Not seen since
- * the card's receiver is off (results.txt 106), but the rest of the signal would be lost unnoticed. Looks every 10 ms, also when
+ * the card's receiver is off (results.txt 106), but the rest of the signal would be lost unnoticed. Looks every 10 ms (a packet that goes over silence first), also when
  * dry, for the timing; with sdr_tx=1, tx_dry taken back during a dry stream makes it look like a loss. */
 static bool sdr_tx_lost(struct mt7921_sdr *s)
 {

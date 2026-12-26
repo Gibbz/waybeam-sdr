@@ -2,6 +2,7 @@
 # Pieces, not packets. The columns: how many by 25 us, from 0 on; empty ones at the end left out. "later than the lead": that one would be damaged.
 
 Sections 1 to 3 ("now") are from before the last step, which leaves the look out inside what goes over silence. The clock starts after the look, so one between two pieces of a packet doesn't show here.
+What the last step brings is by a simulation only (least distance between a word put over silence and the one being played: 2552 instead of 1807 words on the MT7922, 1141 instead of 820 on the MT7921); section 5 shows that it does no harm.
 
 1. lead_bench.py, 26 s, the look at the A-die after the position (as in commit 5227612) and before it (now)
 MT7922 before: 8803 over silence, 0 later than the lead, most 342 us; by 25 us: 828 7606 124 4 67 145 3 6 13 5 1 0 0 1
@@ -9,7 +10,7 @@ MT7922 now:    8769 over silence, 0 later than the lead, most 310 us; by 25 us: 
 MT7921 before: 19965 over silence, 0 later than the lead, most 151 us; by 25 us: 517 17794 1376 1 16 260 1
 MT7921 now:    19991 over silence, 0 later than the lead, most 58 us; by 25 us: 534 18284 1173
 
-2. The MT7922 in a rehearsal of the link, 36 s each, both ends, the packets over a cable, a kernel trace running (trace.patch)
+2. The MT7922 in a rehearsal of the link, 36 s each, both ends, the packets over a cable, a kernel trace running (trace.patch, as it was before the last step)
 before, 1 run:                  7076 over silence, 0 later than the lead, most 384 us; by 25 us: 854 5876 162 9 56 101 1 2 1 3 4 6 0 0 0 1
 now, run 1:                     7151 over silence, 0 later than the lead, most 89 us; by 25 us: 931 6137 74 9
 now, run 2:                     7161 over silence, 0 later than the lead, most 99 us; by 25 us: 915 6201 41 4
