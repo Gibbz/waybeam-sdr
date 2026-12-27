@@ -24,6 +24,7 @@
 extern "C" {
 #include "../../mediatek/driver/sdr_internal.h"
 #include "kernel/sdr_fw.h"
+#include "base.h"
 }
 
 using clk = std::chrono::steady_clock;
@@ -254,6 +255,101 @@ int stream_stop(Usb *u) {
   return 0;
 }
 
+// ---- what a PCIe card has from the Wi-Fi driver that ran before SDR mode, and a USB one, just plugged in, has not ----
+constexpr uint32_t kBridge = 0x7c004000; // the A-die's, as sdr_bridge() in sdr_rf.c
+uint32_t adie(Usb *u, uint8_t port, uint32_t reg, const uint32_t *set) {
+  const uint32_t cmd = kBridge + (port == 5 ? 0x50 : 0x10), busy = port == 5 ? BIT(5) : BIT(1);
+  mt76_poll(&u->dev, kBridge, busy, 0, 1000);
+  mt76_wr(&u->dev, cmd, (mt76_rr(&u->dev, cmd) & 0xffff0000) | static_cast<uint32_t>(port) << 13 | reg | (set ? 0 : 0x1000));
+  mt76_wr(&u->dev, cmd + 4, set ? *set : 0);
+  mt76_poll(&u->dev, kBridge, busy, 0, 1000);
+  return set ? 0 : mt76_rr(&u->dev, cmd + 8);
+}
+void top(Usb *u, uint32_t reg, uint32_t clear, uint32_t set) {
+  const uint32_t v = (adie(u, 5, reg, nullptr) & ~clear) | set;
+  adie(u, 5, reg, &v);
+}
+void mmio(Usb *u, uint32_t addr, uint32_t clear, uint32_t set) { mt76_wr(&u->dev, addr, (mt76_rr(&u->dev, addr) & ~clear) | set); }
+
+// The A-die's references, then the digital side's clocks over to them. Order and waits are BirriaSDR's (mt7921_rf.c, configure_clocks(), MIT,
+// Copyright (c) 2026 Luigi C.); the values are also what the Wi-Fi firmware leaves on this adapter.
+int clocks_on(Usb *u) {
+  static const uint32_t refs[][2] = {{0x044, 0x462e0154}, {0x048, 0x062e0154}, {0x344, 0x009fe088}, {0x374, 0x009fe088}, {0x034, 0xc0088de0}, {0xbb0, 0x43271421}};
+  for (const auto &r : refs)
+    top(u, r[0], ~0u, r[1]);
+  for (const uint32_t on : {0u, 0x100u, 0u}) {
+    top(u, 0xb04, 0x100, on);
+    usleep_range(20, 40);
+  }
+  top(u, 0xbb8, ~0u, 0xcacccccc);
+  top(u, 0xb08, ~0u, 0x800);
+  static const uint32_t dividers[][2] = {{0x33c, 0x61}, {0x320, 0x62}, {0x36c, 0x61}, {0x350, 0x62}};
+  for (const auto &r : dividers)
+    top(u, r[0], 0xfff, r[1]);
+
+  mmio(u, 0x70000148, 0, 0x10);
+  if (!mt76_poll(&u->dev, 0x70000148, 0x80, 0x80, 100000))
+    return -ETIMEDOUT;
+  mmio(u, 0x70000100, 0x3f0, 0);
+  mmio(u, 0x70000108, 0, 0x20);
+  mmio(u, 0x70000108, 0x03000000, 0x01000000);
+  mmio(u, 0x70000148, 0, 1);
+  mmio(u, 0x70003000, 0, 8);
+  mmio(u, 0x70000148, 0x10, 0);
+  const bool standby = mt76_rr(&u->dev, 0x70011094) & 4;
+  if (standby)
+    top(u, 0xb00, 0, 0x10000);
+  usleep_range(20, 40);
+  mmio(u, 0x70003014, 0, 0x8000);
+  for (const uint32_t bit : {0x8000u, 0x800u, 8u})
+    mmio(u, 0x70005000, 0, bit);
+  const uint32_t strap = mt76_rr(&u->dev, 0x7001000c);
+  mmio(u, 0x7000500c, 0xe000, strap & BIT(13) ? 0x6000 : 0x4000);
+  mmio(u, 0x7000500c, 0xe, strap & BIT(14) ? 6 : 4);
+  mmio(u, 0x70005008, 0xe00, strap & BIT(10) ? 0x600 : 0x400);
+
+  top(u, 0xb04, 0xf000, 0x7000);
+  top(u, 0xaa0, 0x30000000, 0x20000000);
+  usleep_range(20, 40);
+  top(u, 0xb04, 0xf000, 0);
+  top(u, 0xaa0, 0x80000000, 0);
+  top(u, 0x308, 0x3ff, 9);
+  top(u, 0x42c, 0x3ff, 9);
+  top(u, 0x300, 0x03ff0000, 0x00080000);
+  top(u, 0x424, 0x03ff0000, 0x00080000);
+  top(u, 0x00c, 0x30000000, 0);
+  mmio(u, 0x70004100, 8, 0);
+  mmio(u, 0x70004110, 8, 0);
+  top(u, 0x00c, 0xc0000000, 0);
+  if (standby) { // left on, it mutes the receiver
+    top(u, 0xb00, 0x10000, 0);
+    usleep_range(20, 40);
+    if (adie(u, 5, 0xb00, nullptr) & 0x10000)
+      return -EIO;
+  }
+  return u->gone ? -ENODEV : 0;
+}
+
+// With the program running: only then do ports 0 and 1 take writes (ROM: PHY power-on)
+int base_on(Usb *u) {
+  if (adie(u, 5, 0x02c, nullptr) != 0x79728a10) // another die: sdr_bringup() says so and stops
+    return 0;
+  if (const int ret = clocks_on(u))
+    return ret;
+  for (const uint32_t chain : {0x83080000u, 0x83090000u}) { // PHY clock gates, as sdr_capture_ops sets them later
+    mmio(u, chain + 4, 0, 0x3840);
+    mmio(u, chain + 8, 0, 0x3840);
+  }
+  int other = 0;
+  for (const auto &b : kBase) {
+    adie(u, b.port, b.addr, &b.val);
+    const uint32_t is = adie(u, b.port, b.addr, nullptr);
+    other += is != b.val;
+  }
+  user_log('I', "sdr: base state: %zu registers, %d read back another value\n", ARRAY_SIZE(kBase), other);
+  return u->gone ? -ENODEV : 0;
+}
+
 struct UsbCard : wsdr::MtCard {
   std::unique_ptr<Usb> u;
 
@@ -469,7 +565,12 @@ int mt76_mcu_send_firmware(struct mt76_dev *, int, const void *data, int len) {
 }
 int mt76_mcu_send_msg(struct mt76_dev *, int, const void *, int, bool) {
   Usb *u = g_card;
-  return note(u, mt7921u_start(&u->d, u->entry)) ? -EIO : 0;
+  if (note(u, mt7921u_start(&u->d, u->entry)))
+    return -EIO;
+  // Between the program's start and sdr_bringup(), which mt7921e_sdr_boot() goes on to once it has seen the same word
+  if (!mt76_poll(&u->dev, SDR_MAILBOX + SDR_MB_MAGIC, ~0u, SDR_BOOT_MAGIC, 3000000))
+    return 0; // (it says so)
+  return base_on(u);
 }
 
 // The end of bring-up
