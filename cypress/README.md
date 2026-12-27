@@ -21,7 +21,7 @@ While it receives there is no Wi-Fi. Nothing that is installed gets changed, and
 On the board, as root, with `wsdr_cyw43` (this repo's CMake builds it), the scripts of `tools/` and the two modules in one directory:
 
 ```sh
-./sdr-up.sh                            # Wi-Fi off, receiver on; about 6 s
+./sdr-up.sh                            # Wi-Fi off, receiver on; about 5 s
 ./wsdr_cyw43 test 10 4                 # is the stream whole? with a hop every 4 ms
 ./wsdr_cyw43 rec 2440 26 2 x.cs8       # MHz, gain step, seconds, file
 ./sdr-down.sh                          # Wi-Fi again

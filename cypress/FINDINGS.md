@@ -28,8 +28,18 @@ measured (some 0.5 MHz) after 14 to 90 us. Shortening 0x57 breaks it: off by 88 
 
 At 82 MHz the PSM's filter manages 2.3 MS/s. The divider (PLL word 4) is taken only while the PLL is stopped. Stopped at run time, the CPU
 comes back at 109 or 164 MHz, but the capture does not, not even with the old divider. Changed in the firmware's own table, so that it is there from the start, all of
-it works, the Wi-Fi too. PLL and radio keep their state over a new load of the driver: after some of these trials the Wi-Fi heard nothing until
-the chip's watchdog (PMU 0x634) had reset it, so `sdr-up.sh` and `sdr-down.sh` do that. **Not measured:** the chip's temperature, and runs of more than 40 s.
+it works, the Wi-Fi too. PLL and radio keep their state over a new load of the driver: after some of these trials the
+Wi-Fi heard nothing until the chip had been off. **Not measured:** the chip's temperature, and runs of more than 40 s.
+
+## Starting and stopping
+
+The chip has to be off once on the way to the changed firmware and back (GPIO 41, `WL_ON`), and it matters what the driver sees of it:
+
+- Reset by its own watchdog (PMU 0x634) under a loaded driver, the chip mostly came back, but one start in three failed, and once brcmfmac looped over
+  the dead bus for good: only a restart of the board helped.
+- Switched off with no driver, but back on before ours was loaded: udev loads the system's as the chip appears, and to unload that while it still starts
+  the chip crashed the kernel.
+- So: unload, off, load the right one, on (`tools/chip.sh`). Eight times there and back: up in 3.7 to 5.3 s, down in 2.6 to 4.5 s, the Wi-Fi connected again each time.
 
 ## The sample clock
 
@@ -46,4 +56,5 @@ radio that were read on four channels belonged there or a multiple of 5 MHz besi
 
 ## An ExpressLRS link
 
-50 Hz (LoRa, SF8, 812.5 kHz), read with fpvNOW's decoder and followed over all 80 channels: 710 of 710 packets in 19 s, the radio in the same room.
+50 Hz (LoRa, SF8, 812.5 kHz), read with fpvNOW's decoder and followed over all 80 channels: 710 of 710 packets in 19 s, the radio in the same room. Later, through `Cyw43Rx` and
+wsdr-pocket's page, 208 of 209.
