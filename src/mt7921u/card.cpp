@@ -43,7 +43,9 @@ constexpr int kTransfers = 48, kTransferBytes = 1 << 18; // 12 MiB, of the 16 th
 
 struct Usb {
   mt792x_dev dev{};
-  mt7921u_dev d;
+  libusb_context *ctx = nullptr;
+  libusb_device_handle *h = nullptr;
+  mt7921u_dev *d = nullptr;
   Logger_t log;
   struct mt7921_sdr *s = nullptr; // sdr_mcu.c's own, once sdr_service_setup() has it
   int rom = 0;             // what mt7921u_rom_up() said
@@ -72,7 +74,7 @@ uint32_t le32(const uint8_t *p) {
 
 int note(Usb *u, int rc) { // (unplugged: also seen by the transfers, which end)
   int cfg;
-  if (rc == MT7921U_EIO && libusb_get_configuration(u->d.h, &cfg) == LIBUSB_ERROR_NO_DEVICE)
+  if (rc == MT7921U_EIO && libusb_get_configuration(u->h, &cfg) == LIBUSB_ERROR_NO_DEVICE)
     u->gone = true;
   return rc;
 }
@@ -157,7 +159,7 @@ bool transfers_start(Usb *u) {
     libusb_transfer *t = libusb_alloc_transfer(0);
     if (!t)
       break;
-    libusb_fill_bulk_transfer(t, u->d.h, u->d.ep_in, b.data(), kTransferBytes, arrived, u, 0);
+    libusb_fill_bulk_transfer(t, u->h, mt7921u_ep_in(u->d), b.data(), kTransferBytes, arrived, u, 0);
     u->posted++;
     if (libusb_submit_transfer(t) != 0) { // (usbfs has no more memory: fewer do)
       u->posted--;
@@ -174,7 +176,7 @@ bool transfers_start(Usb *u) {
     wsdr::raise_worker_priority();
     while (!u->closing || u->posted > 0) {
       timeval tv{0, 100000};
-      libusb_handle_events_timeout_completed(u->d.ctx, &tv, nullptr);
+      libusb_handle_events_timeout_completed(u->ctx, &tv, nullptr);
     }
   });
   return true;
@@ -190,7 +192,7 @@ void transfers_stop(Usb *u) {
       msleep(1);
     } else {
       timeval tv{0, 100000};
-      libusb_handle_events_timeout_completed(u->d.ctx, &tv, nullptr);
+      libusb_handle_events_timeout_completed(u->ctx, &tv, nullptr);
     }
   }
   if (u->events.joinable())
@@ -366,16 +368,17 @@ struct UsbCard : wsdr::MtCard {
       u->s->up = false;
       u->s = nullptr;
     }
-    if (u->d.interface_number >= 0) {
+    if (u->d) {
       if (!u->gone)
-        mt7921u_reset(&u->d); // the program is gone, and nothing sends any more
+        mt7921u_reset(u->d); // the program is gone, and nothing sends any more
       transfers_stop(u.get());
-      mt7921u_release(&u->d);
+      if (mt7921u_release(u->d)) // libusb still has a transfer of its: neither may go
+        u->h = nullptr, u->ctx = nullptr;
     }
-    if (u->d.h)
-      libusb_close(u->d.h);
-    if (u->d.ctx)
-      libusb_exit(u->d.ctx);
+    if (u->h)
+      libusb_close(u->h);
+    if (u->ctx)
+      libusb_exit(u->ctx);
     g_card = nullptr;
   }
 
@@ -530,14 +533,14 @@ void user_log(char level, const char *fmt, ...) {
 u32 mt76_rr(struct mt792x_dev *, u32 addr) {
   Usb *u = g_card;
   uint32_t v = ~0u;
-  if (u->gone || note(u, mt7921u_rr(&u->d, addr, &v)))
+  if (u->gone || note(u, mt7921u_rr(u->d, addr, &v)))
     return ~0u;
   return v;
 }
 void mt76_wr(struct mt792x_dev *, u32 addr, u32 val) {
   Usb *u = g_card;
   if (!u->gone)
-    note(u, mt7921u_wr(&u->d, addr, val));
+    note(u, mt7921u_wr(u->d, addr, val));
 }
 bool mt76_poll(struct mt792x_dev *dev, u32 addr, u32 mask, u32 val, int us) {
   const auto end = clk::now() + std::chrono::microseconds(us);
@@ -552,7 +555,7 @@ bool mt76_poll(struct mt792x_dev *dev, u32 addr, u32 mask, u32 val, int us) {
 
 int mt76_connac_mcu_restart(struct mt76_dev *) {
   Usb *u = g_card;
-  return u->rom = note(u, mt7921u_rom_up(&u->d)); // the ROM patch check too
+  return u->rom = note(u, mt7921u_rom_up(u->d)); // the ROM patch check too
 }
 int mt76_connac_mcu_patch_sem_ctrl(struct mt76_dev *, bool get) {
   Usb *u = g_card;
@@ -564,12 +567,12 @@ int mt76_connac_mcu_init_download(struct mt76_dev *, u32 addr, u32, u32) {
 }
 int mt76_mcu_send_firmware(struct mt76_dev *, int, const void *data, int len) {
   Usb *u = g_card;
-  const int rc = note(u, mt7921u_load(&u->d, u->entry, static_cast<const uint8_t *>(data), static_cast<size_t>(len)));
+  const int rc = note(u, mt7921u_load(u->d, u->entry, static_cast<const uint8_t *>(data), static_cast<size_t>(len)));
   return rc ? (user_log('E', "sdr: download: %s\n", mt7921u_strerror(rc)), -EIO) : 0;
 }
 int mt76_mcu_send_msg(struct mt76_dev *, int, const void *, int, bool) {
   Usb *u = g_card;
-  if (note(u, mt7921u_start(&u->d, u->entry)))
+  if (note(u, mt7921u_start(u->d, u->entry)))
     return -EIO;
   // Between the program's start and sdr_bringup(), which mt7921e_sdr_boot() goes on to once it has seen the same word
   if (!mt76_poll(&u->dev, SDR_MAILBOX + SDR_MB_MAGIC, ~0u, SDR_BOOT_MAGIC, 3000000))
@@ -640,18 +643,18 @@ std::unique_ptr<MtCard> mt_usb_card(const Logger_t &log, int bus, const std::str
   c->u = std::move(own);
   if (sys_fd >= 0)
     libusb_set_option(nullptr, LIBUSB_OPTION_NO_DEVICE_DISCOVERY);
-  if (libusb_init(&u->d.ctx) != 0)
+  if (libusb_init(&u->ctx) != 0)
     throw std::runtime_error("libusb_init failed");
   if (sys_fd >= 0) {
-    if (libusb_wrap_sys_device(u->d.ctx, static_cast<intptr_t>(sys_fd), &u->d.h) != 0)
+    if (libusb_wrap_sys_device(u->ctx, static_cast<intptr_t>(sys_fd), &u->h) != 0)
       throw OpenError(OpenError::NotFound, "MT7921AU: the USB file descriptor can't be used");
   } else {
     libusb_device **list = nullptr;
-    const ssize_t n = libusb_get_device_list(u->d.ctx, &list);
+    const ssize_t n = libusb_get_device_list(u->ctx, &list);
     int rc = LIBUSB_ERROR_NOT_FOUND;
-    for (ssize_t i = 0; i < n && !u->d.h; i++)
+    for (ssize_t i = 0; i < n && !u->h; i++)
       if (here(list[i]) && (bus < 0 || libusb_get_bus_number(list[i]) == bus) && (port.empty() || port_of(list[i]) == port))
-        rc = libusb_open(list[i], &u->d.h);
+        rc = libusb_open(list[i], &u->h);
     if (list)
       libusb_free_device_list(list, 1);
     if (rc == LIBUSB_ERROR_ACCESS)
@@ -659,11 +662,9 @@ std::unique_ptr<MtCard> mt_usb_card(const Logger_t &log, int bus, const std::str
     if (rc != 0)
       throw OpenError(rc == LIBUSB_ERROR_NOT_FOUND ? OpenError::NotFound : OpenError::Busy, std::string("MT7921AU: ") + libusb_error_name(rc));
   }
-  *superspeed = libusb_get_device_speed(libusb_get_device(u->d.h)) >= LIBUSB_SPEED_SUPER;
-  libusb_set_auto_detach_kernel_driver(u->d.h, 1);
-  if (const int rc = mt7921u_adopt(&u->d))
-    throw OpenError(rc == MT7921U_EIO ? OpenError::Busy : OpenError::NotFound,
-                    rc == MT7921U_EIO ? "MT7921AU: its Wi-Fi interface is in use" : std::string("MT7921AU: ") + mt7921u_strerror(rc));
+  *superspeed = libusb_get_device_speed(libusb_get_device(u->h)) >= LIBUSB_SPEED_SUPER;
+  if (const int rc = mt7921u_adopt(u->ctx, u->h, &u->d)) // (it takes the kernel's driver off, for as long)
+    throw OpenError(rc == MT7921U_EBUSY || rc == MT7921U_EIO ? OpenError::Busy : OpenError::NotFound, std::string("MT7921AU: ") + mt7921u_strerror(rc));
   if (const int rc = mt7921e_sdr_boot(&u->dev)) {
     if (u->rom == MT7921U_EPATCHED)
       throw OpenError(OpenError::Busy, std::string("MT7921AU: ") + mt7921u_strerror(u->rom));

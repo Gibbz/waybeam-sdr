@@ -26,7 +26,7 @@ foreach(opt JAGUAR2_8822B JAGUAR3_8822C JAGUAR3_8822E)
 endforeach()
 # The MT7921AU (USB): devourer starts it, src/mt7921u/ does the rest, without a kernel module
 set(_wsdr_mt7921u OFF)
-if(CMAKE_SYSTEM_NAME MATCHES "^(Linux|Android)$" AND EXISTS ${DEVOURER_DIR}/src/mt7921u/mt7921u.h)
+if(CMAKE_SYSTEM_NAME MATCHES "^(Linux|Android)$" AND EXISTS ${DEVOURER_DIR}/src/mt7921u/include/mt7921u/mt7921u.h)
   set(_wsdr_mt7921u ON)
 endif()
 option(WSDR_MT7921U "MediaTek MT7921AU USB adapters" ${_wsdr_mt7921u})
@@ -84,7 +84,7 @@ if(WSDR_MT7921U)
   target_sources(wsdrcore PRIVATE src/mt7921u/card.cpp ${_mt_driver})
   set_source_files_properties(${_mt_driver} PROPERTIES COMPILE_OPTIONS "-std=gnu11;-Wno-sign-compare;-Wno-unused-parameter")
   set_source_files_properties(src/mt7921u/card.cpp ${_mt_driver} PROPERTIES
-    INCLUDE_DIRECTORIES "${CMAKE_CURRENT_SOURCE_DIR}/src/mt7921u/kernel;${DEVOURER_DIR}/src")
+    INCLUDE_DIRECTORIES "${CMAKE_CURRENT_SOURCE_DIR}/src/mt7921u/kernel;${DEVOURER_DIR}/src/mt7921u/include")
   target_compile_definitions(wsdrcore PRIVATE WSDR_HAVE_MT7921U=1)
 endif()
 
