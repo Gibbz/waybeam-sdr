@@ -95,6 +95,9 @@ struct KernelCard : MtCard {
 };
 } // namespace
 
+#ifndef WSDR_HAVE_MT7921U
+bool mt_usb_present() { return false; }
+#endif
 std::unique_ptr<MtCard> mt_kernel_card(int fd) { return std::make_unique<KernelCard>(fd); }
 
 // The MT7921AU: a PCIe card's SDR mode comes first, unless bus, port or fd ask for a USB one
@@ -720,6 +723,7 @@ double Receiver::applied_gain_db(const RxSettings &s) const {
 
 #else
 
+bool mt_usb_present() { return false; }
 void Receiver::mt_open(uint16_t, int, const std::string &, int) { throw OpenError(OpenError::NotFound, "MT7922 / MT7921: Linux only"); }
 void Receiver::mt_worker() {}
 std::vector<double> Receiver::tx_frequencies() const { return {}; }
