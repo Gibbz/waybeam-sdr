@@ -182,15 +182,19 @@ bool transfers_start(Usb *u) {
 
 void transfers_stop(Usb *u) {
   u->closing = true;
-  for (libusb_transfer *t : u->transfers)
-    libusb_cancel_transfer(t);
-  if (u->events.joinable())
-    u->events.join();
-  else
-    while (u->posted > 0) {
+  // Until none is left: a callback that looked at closing just before may submit its transfer after the first round
+  while (u->posted > 0) {
+    for (libusb_transfer *t : u->transfers)
+      libusb_cancel_transfer(t);
+    if (u->events.joinable()) {
+      msleep(1);
+    } else {
       timeval tv{0, 100000};
       libusb_handle_events_timeout_completed(u->d.ctx, &tv, nullptr);
     }
+  }
+  if (u->events.joinable())
+    u->events.join();
   for (libusb_transfer *t : u->transfers)
     libusb_free_transfer(t);
   u->transfers.clear();
