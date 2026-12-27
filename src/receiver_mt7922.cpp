@@ -115,10 +115,11 @@ void Receiver::mt_open_usb(int bus, const std::string &port, int sys_fd) {
   _caps.pid = kPidMt7921;
   _caps.superspeed = ss;
   _caps.chip = chip.name;
-  _caps.min_rate_sel = 1; // 40 MS/s of one chain, 160 MB/s, is what USB 3 was seen to carry without a gap: both, or 80 MS/s, are 320 (283 came)
+  _caps.min_rate_sel = 0; // 80 MS/s, or 40 of both chains, are 320 MB/s; about 326 is the most that came (the endpoint has no bursts)
   _caps.max_rate_sel = 5;
   _caps.gapped_min_rate_sel = 6;
-  _caps.paths = 1;
+  _caps.paths = 2;
+  _mt_usb = true;
   _caps.gain_step = chip.lpf_step;
   _caps.gain_max = chip.gain_max();
   _mt_live = true;
@@ -179,6 +180,7 @@ void Receiver::mt_open(uint16_t pid, int bus, const std::string &port, int sys_f
     throw std::runtime_error(std::string(kMt7922Dev) + ": INFO failed: " + std::strerror(e));
   }
   _mt = mt_kernel_card(fd);
+  _mt_usb = false;
   _caps = {};
   _caps.pid = pid;
   _caps.superspeed = true; // (PCIe: as fast as a USB 3 link for every rate it has)
@@ -409,7 +411,7 @@ void Receiver::mt_worker() {
     const int width = width_of(cur, false);
     const int ch = channel_for(cur.freq, width, true);
     const double centre = centre_of(ch);
-    const bool both = _caps.paths > 1 && (cur.rate_sel == 1 || (cur.rate_sel > 1 && !cur.one_chain)), gapped = cur.rate_sel < _caps.min_rate_sel;
+    const bool both = cur.rate_sel >= 1 && !mt_one_chain(cur), gapped = cur.rate_sel < _caps.min_rate_sel;
     const int halvings = std::max(0, cur.rate_sel - 1), card_sel = cur.rate_sel - halvings;
     const double fs = rate_of(cur.rate_sel), card_fs = rate_of(card_sel);
     const int band = mt_band(chip, centre);
