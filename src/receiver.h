@@ -38,6 +38,8 @@
 
 namespace wsdr {
 
+struct MtCard; // mt_card.h
+
 // kPid8812bu/cu/eu, jaguar3_pid() and the OEM alias table: session.h
 
 struct RxSettings {
@@ -389,14 +391,16 @@ private:
   // The stream run for these settings follows _live_igi (StreamCfg::live_igi).
   // Not in a sweep: a step's banks keep one gain, as a set() restarts the step. Not on the 8812EU: not tried.
   bool live_gain(const RxSettings &x, bool sweeping) const {
-    if (_mt_fd >= 0)
+    if (_mt)
       return _mt_live && !x.agc && !sweeping && x.rate_sel >= _caps.min_rate_sel;
-    return _mt_fd < 0 && _caps.pid != kPid8812eu && !x.agc && x.rate_sel >= _caps.min_rate_sel && !sweeping;
+    return _caps.pid != kPid8812eu && !x.agc && x.rate_sel >= _caps.min_rate_sel && !sweeping;
   }
   // MT7922, MT7921 (receiver_mt7922.cpp): open() and the worker for /dev/mt7921_sdr
-  void mt_open(uint16_t pid);
+  void mt_open(uint16_t pid, int bus, const std::string &port, int sys_fd);
+  void mt_open_usb(int bus, const std::string &port, int sys_fd);
+  void mt_opened();
   void mt_worker();
-  int _mt_fd = -1;
+  std::unique_ptr<MtCard> _mt;
 
   Logger_t _log;
   std::unique_ptr<Session> _s;
