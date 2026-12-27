@@ -14,10 +14,12 @@ for ko in brcmfmac brcmfmac-cyw; do
 	have=$(modinfo -F vermagic "$mods/$ko.ko" 2>/dev/null | cut -d' ' -f1)
 	[ "$have" = "$(uname -r)" ] || { echo "$mods/$ko.ko is for '$have', this is $(uname -r): build it (driver/build.sh)"; exit 1; }
 done
-[ -z "$(cat $FW)" ] || { echo "firmware_class has a path already ($(cat $FW)): not touched"; exit 1; }
-
-T=$(mktemp -d /run/wsdr-fw.XXXXXX)
-trap 'rm -rf "$T"' EXIT
+T=/run/wsdr-fw		# stays until sdr-down.sh: a reset of the chip loads the firmware again
+case "$(cat $FW)" in "" | "$T") ;; *) echo "firmware_class has a path already ($(cat $FW)): not touched"; exit 1 ;; esac
+undo() { printf '\n' > $FW; rm -rf "$T"; }
+trap undo EXIT
+rm -rf "$T"
+mkdir -m 755 "$T"
 python3 "$here/patch_fw.py" "$T"
 modprobe brcmutil cfg80211 2>/dev/null || modprobe -a brcmutil cfg80211
 
@@ -29,11 +31,11 @@ load() {
 	return 1
 }
 printf %s "$T" > $FW
-trap 'printf "\n" > $FW; rm -rf "$T"' EXIT
 load || load || { echo "the chip does not start with the changed firmware"; exit 1; }
 sleep .5
 d=$(dev)
 command -v nmcli > /dev/null && nmcli dev set "$d" managed no || true
 ip link set "$d" up
 iw dev "$d" set power_save off
+trap - EXIT
 echo "SDR up: $d"

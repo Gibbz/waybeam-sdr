@@ -5,6 +5,9 @@ set -u
 here=$(cd "$(dirname "$0")" && pwd)
 . "$here/chip.sh"
 chip_off || exit 1
+FW=/sys/module/firmware_class/parameters/path
+[ "$(cat $FW)" != /run/wsdr-fw ] || printf '\n' > $FW
+rm -rf /run/wsdr-fw
 modprobe brcmfmac
 chip_on
 for _ in $(seq 20); do
