@@ -26,6 +26,7 @@ The evidence is under [`evidence/`](evidence/), and the details are in [FINDINGS
 | RTL8812EU `0bda:a81a` | RTL8822E (Jaguar3) | USB 2 | 2.5, 5 MS/s | up to 40 MS/s | A + B |
 | MT7922 `14c3:0616`⁴ | MT7922 | PCIe | 2.5 – 20⁶ and 40 MS/s (A + B), 80 MS/s (A or B) | 160 MS/s (A or B) | A + B |
 | MT7921 `14c3:7961`⁵ | MT7921 | PCIe | 2.5 – 20⁶ and 40 MS/s (A + B), 80 MS/s (A or B) | – | A + B |
+| CYW43439 (the Cardputer Zero's own Wi-Fi)⁶ | CYW43439 | SDIO | 5 MS/s, 8 bits, hops at a given sample | – | 1 |
 
 ¹ The efuse on this 8812CU board disables USB 3.
 The 8812EU runs the 8822C code unchanged (same firmware entry stub, LA ring, C2H map and streamer; 20 s
@@ -51,6 +52,7 @@ channels and 43 of 80 on one; switched off (`setDCOffsetMode`), 80 MS/s still ga
 (LOG 2026-12-20).
 ⁶ The MediaTek cards stream 40 MS/s or more; 20, 10, 5 and 2.5 MS/s are filtered and halved from 40 on the host (`src/halve.h`), good over 80 % of the rate. A program that needs one channel only (`RxSettings::one_chain`; a SoapySDR stream
 of one channel does it by itself) halves the bus and CPU load. The Soapy module starts at 40 MS/s, `RxSettings` at 2.5; at 2.5 a frequency more than 1.25 MHz from the 5 MHz raster is out of reach. The load: on a Celeron J4125, a SoapySDR client included, 213 % of a core at 40 MS/s, 122 at 20, 109 at 10, 85 at 2.5; with both channels 231, 214, 192 and 169.
+⁶ 2.4 GHz only, and through a class of its own (`src/cyw43.h`), not `Receiver` or the Soapy module: [`cypress/`](cypress/README.md).
 
 Below 20 MS/s the 8812BU tunes a 10 MHz channel (10 MS/s) or a 5 MHz one (5 and 2.5 MS/s): the channel
 width is the anti-alias filter, 4.8 dB lower floor than the 20 MHz channel folded down (FINDINGS
@@ -352,6 +354,7 @@ on USB 3 (`wsdr_usbmode --to 3`).
 | `src/soapy/` | The SoapySDR module. |
 | `web/` | The web build: Emscripten CMake, libusb's WebUSB backend, `wsdr_web.cpp` and the test page (`web/site/`). |
 | `mediatek/` | The MT7922 and MT7921: kernel module, on-chip program, tools, findings and evidence, with their own README, log and licences. Usable without the rest. |
+| `cypress/` | The CYW43439: driver patch, on-chip programs, start and stop scripts, findings. The receiver class is `src/cyw43.h`. |
 | `src/mt76sdr/` | MT7612U probe. That chip has no raw-IQ path (`notes/mt7612u-sdr.md`). |
 | `tools/` | Analysis and check scripts, the rtw88 guard, the udev rule, and vendor-firmware extraction and RE helpers. |
 | `notes/` | Design and research notes: wide tap, 8822C custom code, firmware disassembly, TX feasibility, and more. |
