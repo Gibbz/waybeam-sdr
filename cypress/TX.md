@@ -1,7 +1,7 @@
 # CYW43439 as an ExpressLRS transmitter
 
 **It sends ExpressLRS 3.x at 50 Hz, hopping over the whole band, and a real receiver connects to it.** `tx/` holds it: a bench transmitter with made
-stick values. No telemetry, no other rate, no input from a radio.
+stick values, or with live ones from the board's keys. No telemetry, no other rate.
 
 ```sh
 tx/build.sh ~/fpvNOW                                    # on the PC; fpvNOW has the packet code (src/elrs_follow.*)
@@ -13,6 +13,18 @@ sudo python3 send.py job
 
 **Take a phrase of its own.** What is bound to a real one answers to this: the sticks are in the middle, the throttle at the bottom and it is disarmed, but it is a link.
 Which rules apply to sending is for you to know.
+
+## Live sticks
+
+```sh
+BOARD_CXX="aarch64-linux-gnu-g++ ..." tx/build.sh ~/fpvNOW     # also tx/build/board/packets, which makes the packets on the board
+# to the board, into one folder: tx/live.py, tx/send.py, tx/build/*.bin, tx/build/board/packets
+sudo python3 live.py phrase.txt                         # the keys: live.py --help. --stdin: from another program
+```
+
+- W S throttle, A D yaw, I K pitch, J L roll. **Enter held for a second with the throttle at 0 arms, Space disarms and cuts the throttle at once.** Esc: disarmed, and the end.
+- It is made for the bench. A key is on or off, there is no telemetry, and the range is short. **Set up the receiver's failsafe and try it before anything can turn:** when the program ends in
+  any other way than by Esc, that is what comes.
 
 ## How a packet is made
 
@@ -34,6 +46,9 @@ With an RTL8812BU at 40 MS/s and fpvNOW's decoder.
 | Hopping, 3 s, in three parts of the band | 210 of 212 packets right, read at their known time; one of the others lay on the recording's own centre, one on Wi-Fi channel 1 |
 | **A real ExpressLRS receiver**, three runs of 20 s, read at its CRSF output (and two of a minute, below) | connected each time and held to the last packet; 634 of 636, 986 of 991 and, with all eight stages, 991 of 991 stick packets, every value as sent |
 | Its RSSI | -85 dBm with two stages, -73 with eight: the 12 dB that were worked out |
+| **Live sticks**, that receiver, some 65 s in three runs | each key (pressed by a program, not by hand) as it should be; not armed with the throttle up, nor by a short Enter; no slot empty but the last |
+| From an input line to the receiver's output, 47 steps each | 52 ms (39 to 62) with 2 packets ahead, 72 ms (59 to 90) with 3 |
+| The board's four CPUs and its disk kept busy for 14 s, transmitter off | no slot empty, with 2 ahead and with 3 |
 | By ExpressLRS 3.6.4's own packet code (compiled, not a receiver) | 3000 of 3000: channel, CRC, sync packet |
 | Phrases whose UID ends in an even byte (all chirps mirrored) | 73 of 74 right, hopping |
 | Each symbol against an ideal one, in one phase | 0.97 of the power; the weakest of a packet 0.5 dB down |
@@ -68,7 +83,8 @@ The shared antenna is with the Wi-Fi already: cyw43-fun's switch for it (0x6b4, 
 
 - Nothing is sent when the oscillator has not locked, outside 2398 to 2480 MHz (the carrier), or late.
 - It stops when the chip is at 85 degrees C (`--hot`), or its sensor does not answer. It looks before the first packet and every half second.
-- Without the host it ends after a second (tried: killed while it ran).
+- Without the host it ends after a second (tried: `send.py` and `live.py` killed while they ran).
+- `live.py` ends when its input has been silent for half a second or the keyboard is gone.
 - The chip's watchdog resets it half a second after the last slot was begun. After that the driver has lost the chip: `tools/sdr-down.sh`, or the switch.
 
 ## Open
@@ -76,7 +92,7 @@ The shared antenna is with the Wi-Fi already: cyw43-fun's switch for it (0x6b4, 
 - **More real receivers.** One has connected, five times of five, with a phrase whose chirps are the usual way round; a mirrored one was only read by our own decoder. A receiver looks for up to 13 s until it is on 50 Hz.
 - Telemetry: the sample memory is the receiver's too. At 50 Hz there is time to load it anew between packets, at 150 Hz and up it would have to be shared.
 - 150, 250 and 500 Hz: the PSM's program takes them by its step, `packets` and the times do not yet.
-- Sticks from a radio, and the binding mode.
+- Sticks from a radio or a gamepad (`live.py --stdin` takes them), and the binding mode.
 - I/Q of any kind as a stream: not at 40 MS/s. A stream of frequencies, one a microsecond, looks possible: LoRa of any kind, slow FSK, sweeps.
 
 The way onto the air, the correction registers and the PSM's assembler are from [cyw43-fun](https://github.com/MakerClassCZ/cyw43-fun) (MIT, `firmware/LICENSE.cyw43-fun`).

@@ -98,23 +98,19 @@ def tune_values(t, f):  # as src/cyw43.cpp's
     return struct.pack("<48H", *v)
 
 
-def main():
-    a = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    a.add_argument("name")
+def options(a):
     a.add_argument("--dry", action="store_true")
     a.add_argument("--stages", type=int, choices=(1, 2, 4, 8), default=2)
     a.add_argument("--hot", type=int, default=85)
-    a = a.parse_args()
+
+
+def start(c, job, lib, pick, first, a):
+    """The program into the chip, and begun. first: its first packets"""
     here = os.path.dirname(os.path.abspath(__file__))
     prog = {n: open(os.path.join(here, n + ".bin"), "rb").read() for n in ("tx", "seq", "hook")}
-    job = json.load(open(a.name + ".json"))
-    lib, pick, pkt = (open(f"{a.name}.{e}", "rb").read() for e in ("lib", "pick", "pkt"))
-    n = job["packets"]
-    if len(pkt) != 256 * n or len(lib) != 32768 or len(job["los"]) > 80 or not all(2398 <= f <= 2480 for f in job["los"]):
-        sys.exit(a.name + ": not a job of packets")
+    if len(lib) != 32768 or len(job["los"]) > 80 or not all(2398 <= f <= 2480 for f in job["los"]):
+        sys.exit("not a job of packets")
     freq = b"".join(tune_values(channel_table(), f) for f in job["los"])
-
-    c = Chip()
     # Something has run since the firmware was loaded, or the firmware, some seconds without work, has put the MAC to sleep (in reset):
     # the program would not start
     for n_try in range(4):
@@ -135,17 +131,52 @@ def main():
     ctl[16] = a.hot & 0xFFFFFFFF
     ctl[25] = 1 << 31 | (CARRIER[0] & 255) << 8 | CARRIER[1] & 255
     ctl[26] = 1 << 31 | IQ[0] & 1023 | (IQ[1] & 1023) << 16
-    ctl[29] = queued = min(64, n)
-    c.put(PKT, pkt[:256 * queued])
+    ctl[29] = len(first) // 256
+    c.put(PKT, first)
     c.put(CTL, struct.pack("<40I", *ctl))
+    c.ops([(3, IOCTL_AT, HOOK | 1), (3, MBOX + 4, CODE | 1), (3, MBOX, MAGIC)])
+    c.poke()
+
+
+def finish(c):
+    """The end of it, whatever it is doing. Returns the control words"""
+    c.ops([(3, CTL + 4 * 31, 1)])
+    end = time.time() + 1.5
+    while not c.get(MBOX + 28)[0]:
+        if time.time() > end:
+            c.ops([(2, 0x18001492, 0)])  # the player off by hand; the chip's own watchdog does the rest
+            sys.exit("the program on the chip does not end: tools/sdr-down.sh, or switch the board off")
+        time.sleep(0.02)
+    return c.get(*(CTL + 4 * i for i in range(40)))
+
+
+def report(s, a, why):
+    if s[7] == 0x500:
+        why += "NO TEMPERATURE: its sensor does not answer; " if s[17] == 999 else f"TOO HOT at {s[17]} C; "
+    print(f"{why}{s[8]} packets {'made, none sent (--dry)' if a.dry else 'sent'} in {s[33]} slots; late {s[30]}, empty {s[32]}, not in tune {s[28]}; at least {s[34] / MHZ / 1000:.2f} ms to spare; "
+          f"status {s[7]:#x}, bus fault {s[9]}, wrong in the PSM {s[11]}, in the library {s[21]}; the chip {s[19]} C before, {s[18]} C at most")
+
+
+def main():
+    a = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    a.add_argument("name")
+    options(a)
+    a = a.parse_args()
+    job = json.load(open(a.name + ".json"))
+    lib, pick, pkt = (open(f"{a.name}.{e}", "rb").read() for e in ("lib", "pick", "pkt"))
+    n = job["packets"]
+    if not n or len(pkt) != 256 * n:
+        sys.exit(a.name + ": not a job of packets")
+    c = Chip()
+    queued = min(64, n)
+
+    start(c, job, lib, pick, pkt[:256 * queued], a)
 
     def stop(*_):
         raise KeyboardInterrupt
 
     signal.signal(signal.SIGTERM, stop)
     signal.signal(signal.SIGHUP, stop)
-    c.ops([(3, IOCTL_AT, HOOK | 1), (3, MBOX + 4, CODE | 1), (3, MBOX, MAGIC)])
-    c.poke()
     t0, asked, told, why = time.time(), time.time(), 0, ""
     try:
         while True:
@@ -173,20 +204,11 @@ def main():
         why = "stopped; "
     finally:
         signal.signal(signal.SIGINT, signal.SIG_IGN)
-        c.ops([(3, CTL + 4 * 31, 1)])
-        end = time.time() + 1.5
-        while not c.get(MBOX + 28)[0]:
-            if time.time() > end:
-                c.ops([(2, 0x18001492, 0)])  # the player off by hand; the chip's own watchdog does the rest
-                sys.exit("the program on the chip does not end: tools/sdr-down.sh, or switch the board off")
-            time.sleep(0.02)
-    s = c.get(*(CTL + 4 * i for i in range(40)))
-    if s[7] == 0x500:
-        why += "NO TEMPERATURE: its sensor does not answer; " if s[17] == 999 else f"TOO HOT at {s[17]} C; "
+        s = finish(c)
     bad = s[9] or s[11] or s[21] or s[28] or s[30] or s[8] != n or s[7] != 4
-    print(f"{why}{s[8]} packets {'made, none sent (--dry)' if a.dry else 'sent'} in {s[33]} slots; late {s[30]}, empty {s[32]}, not in tune {s[28]}; at least {s[34] / MHZ / 1000:.2f} ms to spare; "
-          f"status {s[7]:#x}, bus fault {s[9]}, wrong in the PSM {s[11]}, in the library {s[21]}; the chip {s[19]} C before, {s[18]} C at most")
+    report(s, a, why)
     return 1 if s[7] == 0x500 or bad and not why else 0
 
 
-sys.exit(main())
+if __name__ == "__main__":
+    sys.exit(main())
