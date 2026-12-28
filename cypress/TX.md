@@ -38,6 +38,7 @@ With an RTL8812BU at 40 MS/s and fpvNOW's decoder.
 | Hopping, 3 s, in three parts of the band | 210 of 212 packets right, read at their known time; one of the others lay on the recording's own centre, one on Wi-Fi channel 1 |
 | **A real ExpressLRS receiver**, three runs of 20 s, read at its CRSF output (and two of a minute, below) | connected each time and held to the last packet; 634 of 636, 986 of 991 and, with all eight stages, 991 of 991 stick packets, every value as sent |
 | Its RSSI | -85 dBm with two stages, -73 with eight: the 12 dB that were worked out |
+| The host halted for 0.7, 1.6 and 2.6 s, transmitter off | nothing missing; 24 slots empty, one left out, and it goes on; the chip has ended it |
 | By ExpressLRS 3.6.4's own packet code (compiled, not a receiver) | 3000 of 3000: channel, CRC, sync packet |
 | Phrases whose UID ends in an even byte (all chirps mirrored) | 73 of 74 right, hopping |
 | Each symbol against an ideal one, in one phase | 0.97 of the power; the weakest of a packet 0.5 dB down |
@@ -52,7 +53,7 @@ With an RTL8812BU at 40 MS/s and fpvNOW's decoder.
 The carrier's rest does not fall with the samples' amplitude: full amplitude and fewer stages of the amplifier are better than the other way round.
 
 **Power:** two of the amplifier's eight stages by default. On one channel, at one receiver, a packet is 32 dB below the board's own Wi-Fi at 72 Mbit/s. If that is sent with the
-13 dBm its settings file allows, the default is some -18 dBm, and all eight stages some -6. An estimate: no power meter has seen it. (The -9 and 3 dBm that stood here were worked out from cyw43-fun's figures.)
+13 dBm its settings file allows, the default is some -18 dBm, and all eight stages some -6. An estimate: no power meter has seen it.
 The shared antenna is with the Wi-Fi already: cyw43-fun's switch for it (0x6b4, 0x6b8) changes nothing here (84.0, 84.2, 84.0, 83.6 dB without, with, without, with).
 
 ## What had to be found out
@@ -70,9 +71,9 @@ The shared antenna is with the Wi-Fi already: cyw43-fun's switch for it (0x6b4, 
 
 ## What keeps it off the air
 
-- Nothing is sent when the oscillator has not locked, outside 2398 to 2480 MHz (the carrier), or late.
+- Nothing is sent when the tones did not arrive in the chip as they were written, when the oscillator has not locked, outside 2398 to 2480 MHz (the carrier), or late.
 - It stops when the chip is at 85 degrees C (`--hot`), or its sensor does not answer. It looks before the first packet and every half second.
-- Without the host it ends after a second (tried: killed while it ran).
+- Without the host it sends what it has in store, 1.2 s at most, and ends a second after that (tried: killed while it ran).
 - The chip's watchdog resets it half a second after the last slot was begun. After that the driver has lost the chip: `tools/sdr-down.sh`, or the switch.
 
 ## Open

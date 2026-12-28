@@ -7,9 +7,9 @@
 NAME      the job: NAME.json .lib .pick .pkt; tx.bin, seq.bin and hook.bin lie beside this script
 --dry     everything but the transmitter
 --stages  of the amplifier's eight: 1, 2 (default), 4 or 8; twice as many are about 6 dB more. The default is some -18 dBm, 8 some -6: estimated against the board's own Wi-Fi
---hot     the chip's temperature, by its own sensor, at which it stops: 85 degrees C if not said. Its own power control, which would turn it down, is off
+--hot     the chip's temperature, by its own sensor, at which it stops: 85 degrees C if not said, 100 at most. Its own power control, which would turn it down, is off
 
-It ends with the last packet, with Ctrl-C, or a second after this program is gone. Which rules apply to it where you are is for you to know."""
+It ends with the last packet or with Ctrl-C. When this program is gone, the chip sends the 1.2 s it has in store at most, and ends a second after that. Which rules apply to it where you are is for you to know."""
 import argparse
 import glob
 import json
@@ -29,6 +29,7 @@ CARRIER, IQ = (-8, 70), (14, 6)  # what cancels the carrier's rest and the image
 
 class Chip:
     def __init__(self):
+        self.begun = False  # has the program been set going?
         self.find()
 
     def find(self, but=None):
@@ -116,10 +117,16 @@ class Ring:
         self.c.ops([(3, CTL + 4 * 29, self.count)])
 
 
+def degrees(x):  # (999 is what a dead sensor says)
+    if not 0 <= int(x) <= 100:
+        raise argparse.ArgumentTypeError("0 to 100")
+    return int(x)
+
+
 def options(a):
     a.add_argument("--dry", action="store_true")
     a.add_argument("--stages", type=int, choices=(1, 2, 4, 8), default=2)
-    a.add_argument("--hot", type=int, default=85)
+    a.add_argument("--hot", type=degrees, default=85)
 
 
 def start(c, job, lib, pick, first, a):
@@ -152,6 +159,7 @@ def start(c, job, lib, pick, first, a):
     ctl[29] = len(first) // 256
     c.put(PKT, first + b"".join(NONE + bytes(240) for _ in range(64 - len(first) // 256)))
     c.put(CTL, struct.pack("<40I", *ctl))
+    c.begun = True
     c.ops([(3, IOCTL_AT, HOOK | 1), (3, MBOX + 4, CODE | 1), (3, MBOX, MAGIC)])
     c.poke()
     return Ring(c, len(first) // 256)
@@ -163,16 +171,25 @@ def finish(c):
     end = time.time() + 1.5
     while not c.get(MBOX + 28)[0]:
         if time.time() > end:
-            c.ops([(2, 0x18001492, 0)])  # the player off by hand; the chip's own watchdog does the rest
+            slots = c.get(CTL + 4 * 33)[0]
+            c.ops([(2, 0x18001492, 0), (3, MBOX, 0)])  # the player off by hand; the chip's own watchdog does the rest. And no start any more
+            if not slots:
+                sys.exit("the program on the chip did not start: tools/sdr-down.sh and tools/sdr-up.sh")
             sys.exit("the program on the chip does not end: tools/sdr-down.sh, or switch the board off")
         time.sleep(0.02)
-    return c.get(*(CTL + 4 * i for i in range(40)))
+    s = list(c.get(*(CTL + 4 * i for i in range(40))))
+    s[17:20] = map(signed, s[17:20])
+    return s
+
+
+def signed(v):  # (degrees C)
+    return v - (v >> 31 << 32)
 
 
 def report(s, a, why):
     if s[7] == 0x500:
         why += "NO TEMPERATURE: its sensor does not answer; " if s[17] == 999 else f"TOO HOT at {s[17]} C; "
-    print(f"{why}{s[8]} packets {'made, none sent (--dry)' if a.dry else 'sent'} in {s[33]} slots; late {s[30]}, empty {s[32]}, left out after that or not in tune {s[28]}; at least {s[34] / MHZ / 1000:.2f} ms to spare; "
+    print(f"{why}{s[8]} packets {'made, none sent (--dry)' if a.dry else 'sent'} in {s[33]} slots; late {s[30]}, empty {s[32]}, left out after that or not in tune {s[28]}; {f'at least {s[34] / MHZ / 1000:.2f} ms to spare; ' if s[8] else ''}"
           f"status {s[7]:#x}, bus fault {s[9]}, wrong in the PSM {s[11]}, in the library {s[21]}; the chip {s[19]} C before, {s[18]} C at most")
 
 
@@ -189,15 +206,15 @@ def main():
     c = Chip()
     queued = min(64, n)
 
-    ring = start(c, job, lib, pick, pkt[:256 * queued], a)
-
     def stop(*_):
         raise KeyboardInterrupt
 
     signal.signal(signal.SIGTERM, stop)
     signal.signal(signal.SIGHUP, stop)
-    t0, asked, told, why = time.time(), time.time(), 0, ""
+    told, why = 0, ""
     try:
+        ring = start(c, job, lib, pick, pkt[:256 * queued], a)
+        t0 = asked = time.time()
         while True:
             time.sleep(0.05)
             slot, ended, warm = c.get(CTL + 4 * 33, MBOX + 28, CTL + 4 * 17)
@@ -205,7 +222,7 @@ def main():
                 break
             if not slot:
                 if time.time() - t0 > 2:
-                    raise RuntimeError("the program on the chip did not start")
+                    break  # (finish() says it)
                 if time.time() - asked > 0.5:
                     c.poke()
                     asked = time.time()
@@ -213,7 +230,7 @@ def main():
                 break
             if slot >= told + 250:
                 told = slot
-                print(f"{slot * job['slot_us'] / 1e6:4.0f} s: the chip is at {warm} C", flush=True)
+                print(f"{slot * job['slot_us'] / 1e6:4.0f} s: the chip is at {signed(warm)} C", flush=True)
             queued = max(queued, slot + 2)  # (slots that went by empty are gone)
             while queued < min(n, slot + 60):
                 ring.put(queued, pkt[256 * queued:256 * queued + 256])
@@ -221,8 +238,11 @@ def main():
     except KeyboardInterrupt:
         why = "stopped; "
     finally:
-        signal.signal(signal.SIGINT, signal.SIG_IGN)
-        s = finish(c)
+        for x in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+            signal.signal(x, signal.SIG_IGN)
+        s = finish(c) if c.begun else None
+    if not s:
+        sys.exit("stopped: nothing was sent")
     bad = s[9] or s[11] or s[21] or s[28] or s[30] or s[8] != n or s[7] != 4
     report(s, a, why)
     return 1 if s[7] == 0x500 or bad and not why else 0
