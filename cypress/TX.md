@@ -1,36 +1,73 @@
-# CYW43439: could it transmit?
+# CYW43439 as an ExpressLRS transmitter
 
-On paper yes, an ExpressLRS packet included. **Nothing has been transmitted here, and there is no code for it.** What follows is from cyw43-fun's
-source and documentation and from a simulation.
+**It sends ExpressLRS 3.x at 50 Hz, hopping over the whole band; no real receiver has heard it yet.** `tx/` holds it: a bench transmitter with made
+stick values. No telemetry, no other rate, no input from a radio.
 
-**What the chip can do** (cyw43-fun, measured there on the Pico W's CYW43439): play I/Q out of its sample memory at 40 MS/s, some -4 to 10 dBm, 2400 to 2483 MHz.
-The memory holds 8192 samples, 0.2 ms, and is the one the receiver's ring uses, so it sends or receives. Pieces of 1 us follow each other without a gap when the
-PSM names the next one in time; cyw43-fun sends 802.15.4 frames that way.
+```sh
+tx/build.sh ~/fpvNOW                                    # on the PC; fpvNOW has the packet code (src/elrs_follow.*)
+tx/build/packets job 60 "a phrase of its own"           # 60 s of packets: job.json .lib .pick .pkt
+# to the board: tx/send.py, tx/build/*.bin, job.*; there, after tools/sdr-up.sh:
+sudo python3 send.py job --dry                          # everything but the transmitter
+sudo python3 send.py job
+```
 
-**What does not fit:** any I/Q as a stream. 40 MS/s of 32 bits is 160 MB/s; SDIO carries 16.6. A packet of 50 Hz is 434,000 samples, 53 times the memory.
+**Take a phrase of its own.** What is bound to a real one answers to this: the sticks are in the middle, the throttle at the bottom and it is disarmed, but it is a link.
+Which rules apply to sending is for you to know.
 
-**What does:** a LoRa packet is one chirp after another, and a chirp can be put together from short tones. Simulated with the chip's limits:
+## How a packet is made
 
-- a library of 78 tones over 812.5 kHz, 104 samples each: 8112 words. Which sample a piece begins at sets its phase;
-- each microsecond a 16-bit phase counter picks tone and start, so that the phase goes on without a step;
-- the packet lies 2.4 MHz beside the carrier, away from the carrier's leak.
+The chip plays I/Q from its sample memory at 40 MS/s. The memory holds 0.2 ms, a packet is 10.8 ms, and no way into the memory is a quarter as fast as would be needed. But a LoRa packet is one
+chirp after another, and a chirp can be put together from short tones:
 
-| Packets of 40 read by fpvNOW's decoder at this SNR (in 812.5 kHz) | from tones | ideal |
-|---|---|---|
-| 50 Hz at -8 / -10 / -12 dB | 38 / 20 / 0 | 38 / 23 / 0 |
-| 150 Hz at -5 / -7 / -9 dB | 39 / 23 / 0 | 38 / 20 / 1 |
-| 250 Hz at -3 / -5 / -7 dB | 34 / 11 / 0 | 35 / 7 / 0 |
+- the memory holds 32 tones over 812.5 kHz. Where in a tone a piece begins sets its phase, in 128 steps;
+- each microsecond the PSM (`tx/seq.psm`) names the next piece of 40 samples: the tone by the chirp's frequency, the start by a phase counter;
+- where the chirp folds or a symbol begins, the piece gets that microsecond's mean frequency: the phase goes on without a step;
+- the CPU (`tx/tx.c`) keeps the 20 ms slots, hops, and switches the amplifier on 50 us before a packet and off after it;
+- `tx/send.py` keeps 64 packets in store.
 
-No difference that 40 packets could show. Beside the channel: -31 dBc within 1.5 MHz, -43 dBc or less in any 1 MHz farther away. At 500 Hz the test's levels were too low to tell.
+## Measured
 
-**Open:**
-- whether the PSM does it in its 163 cycles a microsecond. It looks like less than half of them, by counting; not written;
-- the pace: 163.6 cycles are not a whole number, so the PSM has to keep count of the rest, or the pieces slip;
-- starting the transmitter under the Wi-Fi firmware's settings, at what power, and what else then goes out;
-- turning round between sending and the telemetry slot;
-- the protocol's sending side: sync packets, packet counter, hops. The follower already has the hop order, the decoder the packets and their CRC.
+With an RTL8812BU at 40 MS/s and fpvNOW's decoder.
 
-10 dBm is little beside an ExpressLRS module's 100 mW and more: a bench transmitter or a short-range one.
+| | |
+|---|---|
+| Hopping, 3 s, in three parts of the band | 210 of 212 packets right, read at their known time; one of the others lay on the recording's own centre, one on Wi-Fi channel 1 |
+| By ExpressLRS 3.6.4's own packet code (compiled, not a receiver) | 3000 of 3000: channel, CRC, sync packet |
+| Phrases whose UID ends in an even byte (all chirps mirrored) | 73 of 74 right, hopping |
+| Each symbol against an ideal one, in one phase | 0.97 of the power; the weakest of a packet 0.5 dB down |
+| 1 MHz beside the channel | under -36 dBc (measured -31, with the recording's own noise at -32); simulated -35.5, and -45 at 2 MHz |
+| The carrier's rest / the image, corrected | -34 to -50 dBc / -42 to -64 dBc at 18 frequencies from 2402 to 2478 MHz; without: some -12 to -18 / -37 to -52 |
+| Slots for a minute, transmitter off | 3000, none late, 2.4 ms to spare |
+| Longest time on the air | 3 s |
 
-**Before any of it goes on the air:** `lab/allowed_channels.txt` allows channels 36, 48 and 161, none of them in 2.4 GHz, and this chip has nothing else. And a link with a real
-phrase can arm what is bound to it: tests want a phrase of their own.
+**The carrier and the image** need one setting for the whole band, (-8, 70) and (14, 6) on this board. Another board will want its own; so may another temperature.
+The carrier's rest does not fall with the samples' amplitude: full amplitude and fewer stages of the amplifier are better than the other way round.
+
+**Power:** two of the amplifier's eight stages by default. By cyw43-fun's figures and the measured steps some -9 dBm, and 3 dBm with all eight; not measured.
+
+## What had to be found out
+
+- **The firmware's power control has the last word** on gain and corrections, until it is switched off as the ROM does it: seven registers, not only 0x4a4. Before that the corrections did nothing, and
+  neither did the digital gain.
+- **The player stops at the old end address** until the new one is written. A piece that holds the last word of the one before it is cut there. So pieces come from a tone's two copies in turn.
+- **`jand` and `jnand`** are the wrong way round in cyw43-fun's assembler.
+- **fpvNOW's decoder forgives what a receiver may not.** It adds a symbol's two halves without their phase. The first version read well with it and had symbols 5 dB down; it also had the wrong rate and switch mode
+  in its sync packet, and the chirps of half of all phrases the wrong way.
+- **After 26.3 s the firmware takes the CPU away**, and the driver lets the bus sleep: FINDINGS "What ends a program that stays".
+
+## What keeps it off the air
+
+- Nothing is sent when the oscillator has not locked, outside 2398 to 2480 MHz (the carrier), or late.
+- Without the host it ends after a second (tried: killed while it ran).
+- The chip's watchdog resets it half a second after the last slot was begun. After that the driver has lost the chip: `tools/sdr-down.sh`, or the switch.
+
+## Open
+
+- **A real receiver.** It looks for up to 13 s until it is on 50 Hz, then wants a sync packet and three more. That an SX1280 likes these packets is an assumption.
+- Longer runs on the air, and the chip's temperature in them: its power control, now off, was also what turned it down when hot.
+- Telemetry: the sample memory is the receiver's too. At 50 Hz there is time to load it anew between packets, at 150 Hz and up it would have to be shared.
+- 150, 250 and 500 Hz: the PSM's program takes them by its step, `packets` and the times do not yet.
+- Sticks from a radio, and the binding mode.
+- I/Q of any kind as a stream: not at 40 MS/s. A stream of frequencies, one a microsecond, looks possible: LoRa of any kind, slow FSK, sweeps.
+
+The way onto the air, the correction registers and the PSM's assembler are from [cyw43-fun](https://github.com/MakerClassCZ/cyw43-fun) (MIT, `firmware/LICENSE.cyw43-fun`).

@@ -1,0 +1,175 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-2.0-only
+"""Sends the packets that tx/build/packets made, from the board's own Wi-Fi chip. Root, after tools/sdr-up.sh.
+
+  send.py NAME [--dry] [--stages N]
+
+NAME      the job: NAME.json .lib .pick .pkt; tx.bin, seq.bin and hook.bin lie beside this script
+--dry     everything but the transmitter
+--stages  of the amplifier's eight: 1, 2 (default), 4 or 8; twice as many are about 6 dB more. 8 are some 3 dBm, by cyw43-fun's figures, not measured
+
+It ends with the last packet, with Ctrl-C, or a second after this program is gone. Which rules apply to it where you are is for you to know."""
+import argparse
+import glob
+import json
+import os
+import signal
+import struct
+import subprocess
+import sys
+import time
+
+HOOK, MBOX, IOCTL_AT, IOCTL, MAGIC = 0x27000, 0x27800, 0x5CA24, 0x81A3C9, 0x57534452  # as src/cyw43.cpp
+PSM, CTL, CODE, LIB, PICK, PKT, FREQ = 0x22000, 0x25000, 0x26000, 0x28000, 0x30000, 0x32000, 0x37000
+MHZ = 163.2
+CARRIER, IQ = (-8, 70), (14, 6)  # what cancels the carrier's rest and the image best on the one board measured; the same all over the band
+
+
+class Chip:
+    def __init__(self):
+        self.find()
+
+    def find(self, but=None):
+        end = time.time() + 8
+        while time.time() < end:
+            for f in glob.glob("/sys/kernel/debug/ieee80211/phy*/wsdr_ops"):
+                phy = f.split("/")[-2]
+                net = os.listdir(f"/sys/class/ieee80211/{phy}/device/net") if os.path.isdir(f"/sys/class/ieee80211/{phy}/device/net") else []
+                if net and phy != but:
+                    self.dir, self.phy, self.dev = os.path.dirname(f), phy, net[0]
+                    return
+            time.sleep(0.1)
+        sys.exit("no CYW43439 with the driver of cypress/ (tools/sdr-up.sh; this needs root)")
+
+    def reset(self):
+        with open(self.dir + "/reset", "w") as f:
+            f.write("1")
+        self.find(self.phy)
+        time.sleep(0.3)
+        subprocess.run(["ip", "link", "set", self.dev, "up"], timeout=8)
+        subprocess.run(["iw", "dev", self.dev, "set", "power_save", "off"], timeout=8)
+
+    def ops(self, o):  # (1 read32, addr, 1), (2 write16, addr, v), (3 write32, addr, v)
+        fd = os.open(self.dir + "/wsdr_ops", os.O_RDWR)
+        try:
+            os.write(fd, b"".join(struct.pack("<III", *x) for x in o))
+            n = sum(x[0] == 1 for x in o)
+            return struct.unpack(f"<{n}I", os.pread(fd, 4 * n, 0)) if n else ()
+        finally:
+            os.close(fd)
+
+    def get(self, *addr):
+        return self.ops([(1, a, 1) for a in addr])
+
+    def put(self, addr, data):
+        data += b"\0" * (-len(data) % 4)
+        w = struct.unpack(f"<{len(data) // 4}I", data)
+        for i in range(0, len(w), 1024):
+            self.ops([(3, addr + 4 * (i + k), v) for k, v in enumerate(w[i:i + 1024])])
+
+    def poke(self):  # any request to the firmware runs the hook; it is not answered
+        return subprocess.Popen(["iw", "dev", self.dev, "info"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+def channel_table():
+    b = open("/lib/firmware/brcm/brcmfmac43439-sdio.bin", "rb").read()
+    at = -1
+    while (at := b.find(struct.pack("<HH", 1, 2412), at + 1)) >= 0:
+        if at + 13 * 66 <= len(b):
+            t = [struct.unpack_from("<33H", b, at + 66 * k) for k in range(13)]
+            if all(t[k][:2] == (k + 1, 2412 + 5 * k) for k in range(13)):
+                return t
+    sys.exit("no channel table in the firmware")
+
+
+def tune_values(t, f):  # as src/cyw43.cpp's
+    r = t[0 if f <= 2412 else min(12, (f - 2412 + 2) // 5)]
+    div = ((r[0x14] << 16 | r[0x15]) + (f - r[1]) * 21028) & 0xFFFFFFFF
+    v = [0] * 48
+    v[:31] = r[2:33]
+    v[15], v[18], v[19] = f, div >> 16, div & 0xFFFF
+    d5, q, g = 1 if f % 5 else 5, ((245760 << 16) + f // 2) // f, 1
+    while not f & g and g < 256:
+        g <<= 1
+    v[32:42] = [(f * 4 + 5) // 10, (2621440 + f // 2) // f, q >> 16, q & 0xFFFF, q >> 16, q & 0xFFFF,
+                f // min(g, 128) // (1 if f % 3 else 3) // d5, 1280 // g // d5, 0x1800 | f // 5, (f % 5 * 65536 + 2) // 5]
+    return struct.pack("<48H", *v)
+
+
+def main():
+    a = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    a.add_argument("name")
+    a.add_argument("--dry", action="store_true")
+    a.add_argument("--stages", type=int, choices=(1, 2, 4, 8), default=2)
+    a = a.parse_args()
+    here = os.path.dirname(os.path.abspath(__file__))
+    prog = {n: open(os.path.join(here, n + ".bin"), "rb").read() for n in ("tx", "seq", "hook")}
+    job = json.load(open(a.name + ".json"))
+    lib, pick, pkt = (open(f"{a.name}.{e}", "rb").read() for e in ("lib", "pick", "pkt"))
+    n = job["packets"]
+    if len(pkt) != 256 * n or len(lib) != 32768 or len(job["los"]) > 80 or not all(2398 <= f <= 2480 for f in job["los"]):
+        sys.exit(a.name + ": not a job of packets")
+    freq = b"".join(tune_values(channel_table(), f) for f in job["los"])
+
+    c = Chip()
+    if c.get(IOCTL_AT)[0] != IOCTL:  # something has run since the firmware was loaded
+        c.reset()
+        if c.get(IOCTL_AT)[0] != IOCTL:
+            sys.exit("another firmware than 7.95.75 is loaded")
+    for at, d in ((MBOX, bytes(32)), (HOOK, prog["hook"]), (CODE, prog["tx"]), (PSM, prog["seq"]), (FREQ, freq), (LIB, lib), (PICK, pick)):
+        c.put(at, d)
+    ctl = [0] * 40
+    ctl[1], ctl[2], ctl[3], ctl[4], ctl[15] = len(prog["seq"]), 62, round(job["slot_us"] * MHZ), 22, a.dry
+    ctl[6] = (((1 << a.stages) - 1) << 8 | 0x0F) << 16 | 0x7F18
+    ctl[25] = 1 << 31 | (CARRIER[0] & 255) << 8 | CARRIER[1] & 255
+    ctl[26] = 1 << 31 | IQ[0] & 1023 | (IQ[1] & 1023) << 16
+    ctl[29] = queued = min(64, n)
+    c.put(PKT, pkt[:256 * queued])
+    c.put(CTL, struct.pack("<40I", *ctl))
+
+    def stop(*_):
+        raise KeyboardInterrupt
+
+    signal.signal(signal.SIGTERM, stop)
+    signal.signal(signal.SIGHUP, stop)
+    c.ops([(3, IOCTL_AT, HOOK | 1), (3, MBOX + 4, CODE | 1), (3, MBOX, MAGIC)])
+    c.poke()
+    t0, asked, why = time.time(), time.time(), ""
+    try:
+        while True:
+            time.sleep(0.05)
+            slot, ended = c.get(CTL + 4 * 33, MBOX + 28)
+            if ended:
+                break
+            if not slot:
+                if time.time() - t0 > 2:
+                    raise RuntimeError("the program on the chip did not start")
+                if time.time() - asked > 0.5:
+                    c.poke()
+                    asked = time.time()
+            if slot >= n:
+                break
+            queued = max(queued, slot + 2)  # (slots that went by empty are gone)
+            while queued < min(n, slot + 60):
+                c.put(PKT + 256 * (queued & 63), pkt[256 * queued:256 * queued + 256])
+                queued += 1
+                c.ops([(3, CTL + 4 * 29, queued)])
+    except KeyboardInterrupt:
+        why = "stopped; "
+    finally:
+        signal.signal(signal.SIGINT, signal.SIG_IGN)
+        c.ops([(3, CTL + 4 * 31, 1)])
+        end = time.time() + 1.5
+        while not c.get(MBOX + 28)[0]:
+            if time.time() > end:
+                c.ops([(2, 0x18001492, 0)])  # the player off by hand; the chip's own watchdog does the rest
+                sys.exit("the program on the chip does not end: tools/sdr-down.sh, or switch the board off")
+            time.sleep(0.02)
+    s = c.get(*(CTL + 4 * i for i in range(40)))
+    bad = s[9] or s[11] or s[21] or s[28] or s[30] or s[8] != n or s[7] != 4
+    print(f"{why}{s[8]} packets {'made, none sent (--dry)' if a.dry else 'sent'} in {s[33]} slots; late {s[30]}, empty {s[32]}, not in tune {s[28]}; at least {s[34] / MHZ / 1000:.2f} ms to spare; "
+          f"status {s[7]:#x}, bus fault {s[9]}, wrong in the PSM {s[11]}, in the library {s[21]}")
+    return 1 if bad and not why else 0
+
+
+sys.exit(main())
