@@ -6,7 +6,7 @@
 
 NAME      the job: NAME.json .lib .pick .pkt; tx.bin, seq.bin and hook.bin lie beside this script
 --dry     everything but the transmitter
---stages  of the amplifier's eight: 1, 2 (default), 4 or 8; twice as many are about 6 dB more. 8 are some 3 dBm, by cyw43-fun's figures, not measured
+--stages  of the amplifier's eight: 1, 2 (default), 4 or 8; twice as many are about 6 dB more. the default is some -18 dBm, 8 some -6: estimated against the board's own Wi-Fi
 
 It ends with the last packet, with Ctrl-C, or a second after this program is gone. Which rules apply to it where you are is for you to know."""
 import argparse
@@ -20,6 +20,7 @@ import sys
 import time
 
 HOOK, MBOX, IOCTL_AT, IOCTL, MAGIC = 0x27000, 0x27800, 0x5CA24, 0x81A3C9, 0x57534452  # as src/cyw43.cpp
+MAC_RESET = 0x18101800
 PSM, CTL, CODE, LIB, PICK, PKT, FREQ = 0x22000, 0x25000, 0x26000, 0x28000, 0x30000, 0x32000, 0x37000
 MHZ = 163.2
 CARRIER, IQ = (-8, 70), (14, 6)  # what cancels the carrier's rest and the image best on the one board measured; the same all over the band
@@ -112,8 +113,12 @@ def main():
     freq = b"".join(tune_values(channel_table(), f) for f in job["los"])
 
     c = Chip()
-    if c.get(IOCTL_AT)[0] != IOCTL:  # something has run since the firmware was loaded
+    # Something has run since the firmware was loaded, or the firmware, some seconds without work, has put the MAC to sleep (in reset):
+    # the program would not start
+    if c.get(IOCTL_AT)[0] != IOCTL or c.get(MAC_RESET)[0] & 1:
         c.reset()
+        if c.get(MAC_RESET)[0] & 1:
+            sys.exit("the chip's MAC stays asleep: once more, or tools/sdr-down.sh and tools/sdr-up.sh")
         if c.get(IOCTL_AT)[0] != IOCTL:
             sys.exit("another firmware than 7.95.75 is loaded")
     for at, d in ((MBOX, bytes(32)), (HOOK, prog["hook"]), (CODE, prog["tx"]), (PSM, prog["seq"]), (FREQ, freq), (LIB, lib), (PICK, pick)):

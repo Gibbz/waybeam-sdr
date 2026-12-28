@@ -44,7 +44,9 @@ With an RTL8812BU at 40 MS/s and fpvNOW's decoder.
 **The carrier and the image** need one setting for the whole band, (-8, 70) and (14, 6) on this board. Another board will want its own; so may another temperature.
 The carrier's rest does not fall with the samples' amplitude: full amplitude and fewer stages of the amplifier are better than the other way round.
 
-**Power:** two of the amplifier's eight stages by default. By cyw43-fun's figures and the measured steps some -9 dBm, and 3 dBm with all eight; not measured.
+**Power:** two of the amplifier's eight stages by default. On one channel, at one receiver, a packet is 32 dB below the board's own Wi-Fi at 72 Mbit/s. If that is sent with the
+13 dBm its settings file allows, the default is some -18 dBm, and all eight stages some -6. An estimate: no power meter has seen it. (The -9 and 3 dBm that stood here were worked out from cyw43-fun's figures.)
+The shared antenna is with the Wi-Fi already: cyw43-fun's switch for it (0x6b4, 0x6b8) changes nothing here (84.0, 84.2, 84.0, 83.6 dB without, with, without, with).
 
 ## What had to be found out
 
