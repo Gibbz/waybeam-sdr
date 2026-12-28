@@ -1,6 +1,6 @@
 # CYW43439 as an ExpressLRS transmitter
 
-**It sends ExpressLRS 3.x at 50 Hz, hopping over the whole band; no real receiver has heard it yet.** `tx/` holds it: a bench transmitter with made
+**It sends ExpressLRS 3.x at 50 Hz, hopping over the whole band, and a real receiver connects to it.** `tx/` holds it: a bench transmitter with made
 stick values. No telemetry, no other rate, no input from a radio.
 
 ```sh
@@ -32,13 +32,14 @@ With an RTL8812BU at 40 MS/s and fpvNOW's decoder.
 | | |
 |---|---|
 | Hopping, 3 s, in three parts of the band | 210 of 212 packets right, read at their known time; one of the others lay on the recording's own centre, one on Wi-Fi channel 1 |
+| **A real ExpressLRS receiver**, one run of 20 s, read at its CRSF output | connected after 7.2 s and held to the last packet: 634 of 636 stick packets, every value as sent; link quality 99 to 100, SNR 9.5 dB on average, RSSI -81 to -89 dBm |
 | By ExpressLRS 3.6.4's own packet code (compiled, not a receiver) | 3000 of 3000: channel, CRC, sync packet |
 | Phrases whose UID ends in an even byte (all chirps mirrored) | 73 of 74 right, hopping |
 | Each symbol against an ideal one, in one phase | 0.97 of the power; the weakest of a packet 0.5 dB down |
 | 1 MHz beside the channel | under -36 dBc (measured -31, with the recording's own noise at -32); simulated -35.5, and -45 at 2 MHz |
 | The carrier's rest / the image, corrected | -34 to -50 dBc / -42 to -64 dBc at 18 frequencies from 2402 to 2478 MHz; without: some -12 to -18 / -37 to -52 |
 | Slots for a minute, transmitter off | 3000, none late, 2.4 ms to spare |
-| Longest time on the air | 3 s |
+| Longest time on the air | 20 s |
 
 **The carrier and the image** need one setting for the whole band, (-8, 70) and (14, 6) on this board. Another board will want its own; so may another temperature.
 The carrier's rest does not fall with the samples' amplitude: full amplitude and fewer stages of the amplifier are better than the other way round.
@@ -63,7 +64,7 @@ The carrier's rest does not fall with the samples' amplitude: full amplitude and
 
 ## Open
 
-- **A real receiver.** It looks for up to 13 s until it is on 50 Hz, then wants a sync packet and three more. That an SX1280 likes these packets is an assumption.
+- **More real receivers.** One has connected, once, with a phrase whose chirps are the usual way round; a mirrored one was only read by our own decoder. A receiver looks for up to 13 s until it is on 50 Hz.
 - Longer runs on the air, and the chip's temperature in them: its power control, now off, was also what turned it down when hot.
 - Telemetry: the sample memory is the receiver's too. At 50 Hz there is time to load it anew between packets, at 150 Hz and up it would have to be shared.
 - 150, 250 and 500 Hz: the PSM's program takes them by its step, `packets` and the times do not yet.
