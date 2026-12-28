@@ -32,7 +32,8 @@ With an RTL8812BU at 40 MS/s and fpvNOW's decoder.
 | | |
 |---|---|
 | Hopping, 3 s, in three parts of the band | 210 of 212 packets right, read at their known time; one of the others lay on the recording's own centre, one on Wi-Fi channel 1 |
-| **A real ExpressLRS receiver**, one run of 20 s, read at its CRSF output | connected after 7.2 s and held to the last packet: 634 of 636 stick packets, every value as sent; link quality 99 to 100, SNR 9.5 dB on average, RSSI -81 to -89 dBm |
+| **A real ExpressLRS receiver**, three runs of 20 s, read at its CRSF output | connected each time and held to the last packet; 634 of 636, 986 of 991 and, with all eight stages, 991 of 991 stick packets, every value as sent |
+| Its RSSI | -85 dBm with two stages, -73 with eight: the 12 dB that were worked out |
 | By ExpressLRS 3.6.4's own packet code (compiled, not a receiver) | 3000 of 3000: channel, CRC, sync packet |
 | Phrases whose UID ends in an even byte (all chirps mirrored) | 73 of 74 right, hopping |
 | Each symbol against an ideal one, in one phase | 0.97 of the power; the weakest of a packet 0.5 dB down |
@@ -66,7 +67,7 @@ The shared antenna is with the Wi-Fi already: cyw43-fun's switch for it (0x6b4, 
 
 ## Open
 
-- **More real receivers.** One has connected, once, with a phrase whose chirps are the usual way round; a mirrored one was only read by our own decoder. A receiver looks for up to 13 s until it is on 50 Hz.
+- **More real receivers.** One has connected, three times of three, with a phrase whose chirps are the usual way round; a mirrored one was only read by our own decoder. A receiver looks for up to 13 s until it is on 50 Hz.
 - Longer runs on the air, and the chip's temperature in them: its power control, now off, was also what turned it down when hot.
 - Telemetry: the sample memory is the receiver's too. At 50 Hz there is time to load it anew between packets, at 150 Hz and up it would have to be shared.
 - 150, 250 and 500 Hz: the PSM's program takes them by its step, `packets` and the times do not yet.
