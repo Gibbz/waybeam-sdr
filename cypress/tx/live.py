@@ -146,7 +146,7 @@ def main():
 
     c = send.Chip()
     rest = (MIDDLE, MIDDLE, 0, MIDDLE, 0)
-    send.start(c, job, lib, pick, b"".join(packet(k, rest) for k in range(a.ahead)), a)
+    ring = send.start(c, job, lib, pick, b"".join(packet(k, rest) for k in range(a.ahead)), a)
 
     def stop(*_):
         raise KeyboardInterrupt
@@ -175,9 +175,8 @@ def main():
                     break
             queued = max(queued, slot + 1)  # (slots that went by empty are gone)
             while queued < (min(last, slot + a.ahead) if last else slot + a.ahead):
-                c.put(send.PKT + 256 * (queued & 63), packet(queued, v))
+                ring.put(queued, packet(queued, v))
                 queued += 1
-                c.ops([(3, send.CTL + 4 * 29, queued)])
             if slot >= told + 10:
                 told = slot
                 show = f"{'ARMED   ' if v[4] & 1 else 'disarmed'}  throttle {v[2] * 100 // TOP:3d}%  roll {v[0] - MIDDLE:+4d}  pitch {v[1] - MIDDLE:+4d}  yaw {v[3] - MIDDLE:+4d}  aux {v[4] >> 1:03b}  chip {warm} C"

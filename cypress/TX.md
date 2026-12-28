@@ -35,7 +35,8 @@ chirp after another, and a chirp can be put together from short tones:
 - each microsecond the PSM (`tx/seq.psm`) names the next piece of 40 samples: the tone by the chirp's frequency, the start by a phase counter;
 - where the chirp folds or a symbol begins, the piece gets that microsecond's mean frequency: the phase goes on without a step;
 - the CPU (`tx/tx.c`) keeps the 20 ms slots, hops, and switches the amplifier on 50 us before a packet and off after it;
-- `tx/send.py` keeps 64 packets in store.
+- `tx/send.py` keeps 64 packets in store. When the host was late and slots went by empty, the places it then skips are filled with a packet that the chip leaves out: they still hold those of
+  64 slots ago, which once were sent again.
 
 ## Measured
 
@@ -46,7 +47,7 @@ With an RTL8812BU at 40 MS/s and fpvNOW's decoder.
 | Hopping, 3 s, in three parts of the band | 210 of 212 packets right, read at their known time; one of the others lay on the recording's own centre, one on Wi-Fi channel 1 |
 | **A real ExpressLRS receiver**, three runs of 20 s, read at its CRSF output (and two of a minute, below) | connected each time and held to the last packet; 634 of 636, 986 of 991 and, with all eight stages, 991 of 991 stick packets, every value as sent |
 | Its RSSI | -85 dBm with two stages, -73 with eight: the 12 dB that were worked out |
-| **Live sticks**, that receiver, some 65 s in three runs | each key (pressed by a program, not by hand) as it should be; not armed with the throttle up, nor by a short Enter; no slot empty but the last |
+| **Live sticks**, that receiver, some 65 s in three runs | each key (pressed by a program, not by hand) as it should be; not armed with the throttle up; no slot empty but the last |
 | From an input line to the receiver's output, 47 steps each | 52 ms (39 to 62) with 2 packets ahead, 72 ms (59 to 90) with 3 |
 | The board's four CPUs and its disk kept busy for 14 s, transmitter off | no slot empty, with 2 ahead and with 3 |
 | By ExpressLRS 3.6.4's own packet code (compiled, not a receiver) | 3000 of 3000: channel, CRC, sync packet |

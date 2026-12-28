@@ -98,6 +98,24 @@ def tune_values(t, f):  # as src/cyw43.cpp's
     return struct.pack("<48H", *v)
 
 
+NONE = struct.pack("<4I", 0, 99, 0, 0)  # a packet that the chip leaves out: more symbols than there are
+
+
+class Ring:
+    """The chip's 64 packets. count: how many it has been told of"""
+
+    def __init__(self, c, count):
+        self.c, self.count = c, count
+
+    def put(self, k, words):
+        """Packet number k, in order. Numbers left out are not sent: the count covers them too, and their places still hold the packets of 64 slots ago"""
+        for i in range(max(self.count, k - 63), k):
+            self.c.put(PKT + 256 * (i & 63), NONE)
+        self.c.put(PKT + 256 * (k & 63), words)
+        self.count = k + 1
+        self.c.ops([(3, CTL + 4 * 29, self.count)])
+
+
 def options(a):
     a.add_argument("--dry", action="store_true")
     a.add_argument("--stages", type=int, choices=(1, 2, 4, 8), default=2)
@@ -105,7 +123,7 @@ def options(a):
 
 
 def start(c, job, lib, pick, first, a):
-    """The program into the chip, and begun. first: its first packets"""
+    """The program into the chip, and begun. first: its first packets. Returns the ring for the others"""
     here = os.path.dirname(os.path.abspath(__file__))
     prog = {n: open(os.path.join(here, n + ".bin"), "rb").read() for n in ("tx", "seq", "hook")}
     if len(lib) != 32768 or len(job["los"]) > 80 or not all(2398 <= f <= 2480 for f in job["los"]):
@@ -132,10 +150,11 @@ def start(c, job, lib, pick, first, a):
     ctl[25] = 1 << 31 | (CARRIER[0] & 255) << 8 | CARRIER[1] & 255
     ctl[26] = 1 << 31 | IQ[0] & 1023 | (IQ[1] & 1023) << 16
     ctl[29] = len(first) // 256
-    c.put(PKT, first)
+    c.put(PKT, first + b"".join(NONE + bytes(240) for _ in range(64 - len(first) // 256)))
     c.put(CTL, struct.pack("<40I", *ctl))
     c.ops([(3, IOCTL_AT, HOOK | 1), (3, MBOX + 4, CODE | 1), (3, MBOX, MAGIC)])
     c.poke()
+    return Ring(c, len(first) // 256)
 
 
 def finish(c):
@@ -153,7 +172,7 @@ def finish(c):
 def report(s, a, why):
     if s[7] == 0x500:
         why += "NO TEMPERATURE: its sensor does not answer; " if s[17] == 999 else f"TOO HOT at {s[17]} C; "
-    print(f"{why}{s[8]} packets {'made, none sent (--dry)' if a.dry else 'sent'} in {s[33]} slots; late {s[30]}, empty {s[32]}, not in tune {s[28]}; at least {s[34] / MHZ / 1000:.2f} ms to spare; "
+    print(f"{why}{s[8]} packets {'made, none sent (--dry)' if a.dry else 'sent'} in {s[33]} slots; late {s[30]}, empty {s[32]}, left out after that or not in tune {s[28]}; at least {s[34] / MHZ / 1000:.2f} ms to spare; "
           f"status {s[7]:#x}, bus fault {s[9]}, wrong in the PSM {s[11]}, in the library {s[21]}; the chip {s[19]} C before, {s[18]} C at most")
 
 
@@ -170,7 +189,7 @@ def main():
     c = Chip()
     queued = min(64, n)
 
-    start(c, job, lib, pick, pkt[:256 * queued], a)
+    ring = start(c, job, lib, pick, pkt[:256 * queued], a)
 
     def stop(*_):
         raise KeyboardInterrupt
@@ -197,9 +216,8 @@ def main():
                 print(f"{slot * job['slot_us'] / 1e6:4.0f} s: the chip is at {warm} C", flush=True)
             queued = max(queued, slot + 2)  # (slots that went by empty are gone)
             while queued < min(n, slot + 60):
-                c.put(PKT + 256 * (queued & 63), pkt[256 * queued:256 * queued + 256])
+                ring.put(queued, pkt[256 * queued:256 * queued + 256])
                 queued += 1
-                c.ops([(3, CTL + 4 * 29, queued)])
     except KeyboardInterrupt:
         why = "stopped; "
     finally:
