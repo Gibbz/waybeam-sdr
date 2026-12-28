@@ -24,3 +24,7 @@ static inline void radio_m(u16 a, u16 mask, u16 v) { radio_w(a, (radio_r(a) & ~m
 static inline u32 guard_on(void) { u32 c = CCR; __asm__ volatile("cpsid f"); CCR = c | 0x100; DSB(); CFSR = 0xff00; DSB(); return c; }
 static inline void guard_off(u32 c) { DSB(); CFSR = 0xff00; CCR = c; DSB(); __asm__ volatile("cpsie f"); }
 static inline int faulted(void) { u32 f; DSB(); f = CFSR & 0xff00; if (f) CFSR = 0xff00; return f != 0; }
+
+/* A 32-bit count down at the CPU's clock in the core's own registers, set by the firmware before each thing it does. At 0, 26.3 s
+ * later at 163.2 MHz, it takes the CPU away, interrupts off or not. A program that stays has to set it again. */
+#define DEADMAN (*(volatile u32 *)0x18003094)

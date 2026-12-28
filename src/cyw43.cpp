@@ -266,15 +266,21 @@ void Cyw43Rx::begin(const Cyw43Config &c) {
   if (::write(_ring, ring, sizeof ring) != sizeof ring)
     throw std::runtime_error(std::string("wsdr_ring: ") + std::strerror(errno));
   _put = _seq = 0, _entries = c.centres_mhz.size(), _running = true;
+  _last = now_s();
 }
 
 size_t Cyw43Rx::read(int8_t *iq, size_t n) {
   const ssize_t r = ::read(_ring, iq, n);
   if (r < 0)
     throw std::runtime_error(errno == EPIPE ? "samples were lost: not read within 26 ms" : std::string("wsdr_ring: ") + std::strerror(errno));
-  if (r == 0)
+  if (r > 0) {
+    _last = now_s();
+  } else {
     if (const uint32_t e = get(kError))
       throw std::runtime_error("the program on the chip stopped, error " + std::to_string(e));
+    if (now_s() - _last > 0.5)
+      throw std::runtime_error("the chip sends no more samples");
+  }
   return static_cast<size_t>(r);
 }
 

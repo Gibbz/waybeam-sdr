@@ -73,7 +73,8 @@ private:
   bool _running = false;
   uint32_t _put = 0, _seq = 0;
   size_t _entries = 0;
-  double _mhz = 163.6; // the chip's CPU
+  double _mhz = 163.2; // the chip's CPU
+  double _last = 0;    // when the last samples came
 
   static std::string find(std::string *ifname);
   void open();

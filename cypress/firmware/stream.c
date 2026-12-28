@@ -184,6 +184,7 @@ __attribute__((section(".text.entry"))) int entry(void)
 	while (!b->stop && !b->error) {
 		u32 behind, wait = 0, *q = RING + ((written >> 2) & (RING_WORDS - 1));
 
+		DEADMAN = 0xffffffff;
 		do
 			behind = (REPORT - rd) & 0xffff;
 		while (behind < BLOCK && ++wait < 400000 && !b->stop);

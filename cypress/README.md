@@ -47,7 +47,7 @@ radio -> capture ring, 20 MS/s -> PSM -> output ring, 5 MS/s -> Cortex-M3 -> 256
 - The chip's **CPU** runs `firmware/stream.c`: tuning, gain, hops, and the way of the samples into RAM. The Wi-Fi firmware stands still.
 - The **driver** is Linux's brcmfmac with `driver/brcmfmac-sdr.patch`: access to the chip's memory, and that ring as a stream (debugfs).
 - All this needs the chip at **164 MHz** in place of 82. `tools/patch_fw.py` makes a copy of the installed firmware with one word changed,
-  in `/run`, for as long as it takes to load it. Infineon's firmware is not in this repo.
+  in `/run`, until `sdr-down.sh`: each start of the receiver loads it anew. Infineon's firmware is not in this repo.
 
 `src/cyw43_fw.h` holds the built on-chip programs; `firmware/build.sh` makes it anew.
 
@@ -66,5 +66,5 @@ replaced by ones built for the PC from the same kernel's source. Not on the boar
 
 What the registers do, how the chip is tuned, how the capture is started and how the PSM is programmed comes from
 [cyw43-fun](https://github.com/MakerClassCZ/cyw43-fun) by Vladimír Smitka (MIT, `firmware/LICENSE.cyw43-fun`); `firmware/psm.py` is its
-assembler, unchanged. Found here: that it can be done beside the Wi-Fi firmware on Linux, the shorter hops, the higher clock with that
+assembler, but for the codes of `jand` and `jnand`, which were the wrong way round. Found here: that it can be done beside the Wi-Fi firmware on Linux, the shorter hops, the higher clock with that
 firmware, and the filter. The driver patch is under brcmfmac's ISC licence, the rest GPL-2.0-only.
