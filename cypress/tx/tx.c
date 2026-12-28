@@ -4,10 +4,11 @@
  * and after a second of that it ends. The way onto the air follows cyw43-fun's cyw_radio.c (MIT, (c) 2026 Vladimir Smitka).
  *
  * What keeps it from staying on the air: the chip's watchdog resets it half a second after the last slot was begun; nothing is sent when
- * the oscillator has not locked, outside the band, or late; and the PSM is stopped before the transmitter is, so it cannot start it again. */
+ * the oscillator has not locked, outside the band, late, or with the chip too hot; and the PSM is stopped before the transmitter is, so it cannot start it again. */
 #include "../firmware/d11.h"
 /* 0 packets (0: until 31), 1 PSM bytes, 2 digital gain, 3 cycles a slot, 4 the start's delay, 5 a tone of so many cycles instead, 6 the amplifier
- * (PHY 0x4b5 | 0x4fb << 16), 7 status, 8 sent, 9 bus fault, 10 oscillator, 11 PSM words wrong, 15 dry: the transmitter stays off, 21 library words
+ * (PHY 0x4b5 | 0x4fb << 16), 7 status, 8 sent, 9 bus fault, 10 oscillator, 11 PSM words wrong, 15 dry: the transmitter stays off, 16 the most degrees C, 17 18 19 its temperature: now, the highest,
+ * before the first packet, 21 library words
  * wrong, 25 26 fixes(), 27 cycles play_on() took, 28 not in tune, 29 packets the host has put in, 30 late, 31 stop, 32 empty, 33 slots, 34 least cycles to spare */
 #define CTL ((volatile u32 *)0x25000)
 #define FREQ ((const u16 *)0x37000)	/* 48 u16 a frequency, as a first tune */
@@ -46,6 +47,14 @@ static u32 tune(const u16 *v)	/* 1: the oscillator has locked */
 	return radio_r(0x65) & 1;
 }
 static void table(u32 id, u32 at, const void *from, u32 count, u32 bits) { u32 d[5] = {(u32)from, count, id, at, bits}; ROM(0x874960, PH, d); }
+/* Degrees C, by cyw43-fun's scale (the firmware's own); 0.15 ms, and only between packets. The sensor is read through the way samples come in, which
+ * bit 1 of 0x492 opens: without it no measurement ends, and what is read is an old one or nonsense. 999: it has not ended */
+static int temperature(void)
+{
+	u32 a = phy_r(0x4a4), b = phy_r(0x480), c = phy_r(0x6da), m = R16(0x492); int raw;
+	R16(0x492) = m | 2; phy_m(0x4d0, 0x20, 0); raw = (short)ROM(0x8738ac, PH, 1); spin(3300);
+	R16(0x492) = m; phy_w(0x4a4, a); phy_w(0x480, b); phy_w(0x6da, c); return phy_r(0x4d0) & 0x20 ? 999 : (26127 - 161 * raw + 128) >> 8;
+}
 #define WATCH 17000	/* 0.5 s of its about 34 kHz */
 #define BAND(v) ((v)[15] >= 2398 && (v)[15] <= 2480)
 /* The firmware's own control of the power has the last word on gain and corrections. As the ROM's 0x87358c(phy, 0) switches it off */
@@ -94,6 +103,7 @@ __attribute__((section(".text.entry"))) int entry(void)
 	phy_w(0x4b5, b[6]); phy_w(0x4fb, b[6] >> 16); phy_m(0x439, 0x780, 7 << 7); phy_m(0x4b0, 0x80, 0x80); phy_m(0x43a, 0x40, 0x40);
 	table(0, 0x63, &digital, 1, 16); table(0, 0x73, &digital, 1, 16); table(0x15, 0, &silence, 1, 32);
 	fixes(b[25], b[26]); b[12] = faulted(); b[7] = 3;
+	b[17] = b[18] = b[19] = temperature();
 	t0 = CYC + 400000;
 	/* b[0]: how many; 0: until b[31]. The packets lie in a ring of 64; b[29]: how many the host has put in so far */
 	b[34] = 0xffffffff;
@@ -110,6 +120,8 @@ __attribute__((section(".text.entry"))) int entry(void)
 		}
 		WDOG = WATCH;
 		none = 0;
+		if (k % 25 == 24) { b[17] = temperature(); if ((int)b[17] > (int)b[18]) b[18] = b[17]; }	/* every half second */
+		if ((int)b[17] >= (int)b[16]) { b[7] = 0x500; break; }
 		if (p[0] != tuned) locked = tune(FREQ + 48 * p[0]), tuned = p[0];
 		if (!locked || !BAND(FREQ + 48 * p[0]) || p[1] > 60 || (!p[3] && !b[4] && !b[5])) { b[28]++; b[33] = k + 1; t0 += b[3]; while ((int)(CYC - t0) < -(int)SETUP - LEAD); continue; }	/* never out of tune */
 		R32(0x120) = 0x04000500; spin(1000);

@@ -32,7 +32,7 @@ With an RTL8812BU at 40 MS/s and fpvNOW's decoder.
 | | |
 |---|---|
 | Hopping, 3 s, in three parts of the band | 210 of 212 packets right, read at their known time; one of the others lay on the recording's own centre, one on Wi-Fi channel 1 |
-| **A real ExpressLRS receiver**, three runs of 20 s, read at its CRSF output | connected each time and held to the last packet; 634 of 636, 986 of 991 and, with all eight stages, 991 of 991 stick packets, every value as sent |
+| **A real ExpressLRS receiver**, three runs of 20 s, read at its CRSF output (and two of a minute, below) | connected each time and held to the last packet; 634 of 636, 986 of 991 and, with all eight stages, 991 of 991 stick packets, every value as sent |
 | Its RSSI | -85 dBm with two stages, -73 with eight: the 12 dB that were worked out |
 | By ExpressLRS 3.6.4's own packet code (compiled, not a receiver) | 3000 of 3000: channel, CRC, sync packet |
 | Phrases whose UID ends in an even byte (all chirps mirrored) | 73 of 74 right, hopping |
@@ -40,7 +40,9 @@ With an RTL8812BU at 40 MS/s and fpvNOW's decoder.
 | 1 MHz beside the channel | under -36 dBc (measured -31, with the recording's own noise at -32); simulated -35.5, and -45 at 2 MHz |
 | The carrier's rest / the image, corrected | -34 to -50 dBc / -42 to -64 dBc at 18 frequencies from 2402 to 2478 MHz; without: some -12 to -18 / -37 to -52 |
 | Slots for a minute, transmitter off | 3000, none late, 2.4 ms to spare |
-| Longest time on the air | 20 s |
+| A minute on the air, all eight stages | that receiver: 2978 of 2979 stick packets, RSSI -76 dBm |
+| The chip's temperature in it, by its own sensor | 40 degrees C before, 57 after 5 s, 59 after 20 s, 61 at most: it settles |
+| The same minute, two stages | 2964 of 2979, RSSI -87 dBm; 41 degrees C before, 50 at most |
 
 **The carrier and the image** need one setting for the whole band, (-8, 70) and (14, 6) on this board. Another board will want its own; so may another temperature.
 The carrier's rest does not fall with the samples' amplitude: full amplitude and fewer stages of the amplifier are better than the other way round.
@@ -57,18 +59,21 @@ The shared antenna is with the Wi-Fi already: cyw43-fun's switch for it (0x6b4, 
 - **`jand` and `jnand`** are the wrong way round in cyw43-fun's assembler.
 - **fpvNOW's decoder forgives what a receiver may not.** It adds a symbol's two halves without their phase. The first version read well with it and had symbols 5 dB down; it also had the wrong rate and switch mode
   in its sync packet, and the chirps of half of all phrases the wrong way.
+- **The temperature sensor is read through the way samples come in.** With bit 1 of 0x492 off, as it has to be while the tones are written, no measurement ends (0x4d0 bit 5 stays) and the
+  registers hold an old one or nonsense: 96 or 144 degrees for 41. With the bit on for the 0.15 ms it takes, it is right, and the tones stay as they are. The firmware's own
+  `phy_tempsense`, asked before and after through the driver, says the same within 2 degrees.
 - **After 26.3 s the firmware takes the CPU away**, and the driver lets the bus sleep: FINDINGS "What ends a program that stays".
 
 ## What keeps it off the air
 
 - Nothing is sent when the oscillator has not locked, outside 2398 to 2480 MHz (the carrier), or late.
+- It stops when the chip is at 85 degrees C (`--hot`), or its sensor does not answer. It looks before the first packet and every half second.
 - Without the host it ends after a second (tried: killed while it ran).
 - The chip's watchdog resets it half a second after the last slot was begun. After that the driver has lost the chip: `tools/sdr-down.sh`, or the switch.
 
 ## Open
 
-- **More real receivers.** One has connected, three times of three, with a phrase whose chirps are the usual way round; a mirrored one was only read by our own decoder. A receiver looks for up to 13 s until it is on 50 Hz.
-- Longer runs on the air, and the chip's temperature in them: its power control, now off, was also what turned it down when hot.
+- **More real receivers.** One has connected, five times of five, with a phrase whose chirps are the usual way round; a mirrored one was only read by our own decoder. A receiver looks for up to 13 s until it is on 50 Hz.
 - Telemetry: the sample memory is the receiver's too. At 50 Hz there is time to load it anew between packets, at 150 Hz and up it would have to be shared.
 - 150, 250 and 500 Hz: the PSM's program takes them by its step, `packets` and the times do not yet.
 - Sticks from a radio, and the binding mode.

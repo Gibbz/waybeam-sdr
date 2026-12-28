@@ -2,11 +2,12 @@
 # SPDX-License-Identifier: GPL-2.0-only
 """Sends the packets that tx/build/packets made, from the board's own Wi-Fi chip. Root, after tools/sdr-up.sh.
 
-  send.py NAME [--dry] [--stages N]
+  send.py NAME [--dry] [--stages N] [--hot C]
 
 NAME      the job: NAME.json .lib .pick .pkt; tx.bin, seq.bin and hook.bin lie beside this script
 --dry     everything but the transmitter
---stages  of the amplifier's eight: 1, 2 (default), 4 or 8; twice as many are about 6 dB more. the default is some -18 dBm, 8 some -6: estimated against the board's own Wi-Fi
+--stages  of the amplifier's eight: 1, 2 (default), 4 or 8; twice as many are about 6 dB more. The default is some -18 dBm, 8 some -6: estimated against the board's own Wi-Fi
+--hot     the chip's temperature, by its own sensor, at which it stops: 85 degrees C if not said. Its own power control, which would turn it down, is off
 
 It ends with the last packet, with Ctrl-C, or a second after this program is gone. Which rules apply to it where you are is for you to know."""
 import argparse
@@ -102,6 +103,7 @@ def main():
     a.add_argument("name")
     a.add_argument("--dry", action="store_true")
     a.add_argument("--stages", type=int, choices=(1, 2, 4, 8), default=2)
+    a.add_argument("--hot", type=int, default=85)
     a = a.parse_args()
     here = os.path.dirname(os.path.abspath(__file__))
     prog = {n: open(os.path.join(here, n + ".bin"), "rb").read() for n in ("tx", "seq", "hook")}
@@ -115,17 +117,22 @@ def main():
     c = Chip()
     # Something has run since the firmware was loaded, or the firmware, some seconds without work, has put the MAC to sleep (in reset):
     # the program would not start
-    if c.get(IOCTL_AT)[0] != IOCTL or c.get(MAC_RESET)[0] & 1:
+    for n_try in range(4):
+        ioctl, asleep = c.get(IOCTL_AT, MAC_RESET)
+        if ioctl == IOCTL and not asleep & 1:
+            break
+        if n_try == 3:
+            sys.exit("the chip's MAC stays asleep: tools/sdr-down.sh and tools/sdr-up.sh" if ioctl == IOCTL else "another firmware than 7.95.75 is loaded")
         c.reset()
-        if c.get(MAC_RESET)[0] & 1:
-            sys.exit("the chip's MAC stays asleep: once more, or tools/sdr-down.sh and tools/sdr-up.sh")
-        if c.get(IOCTL_AT)[0] != IOCTL:
-            sys.exit("another firmware than 7.95.75 is loaded")
+        end = time.time() + 1.5
+        while c.get(MAC_RESET)[0] & 1 and time.time() < end:
+            time.sleep(0.05)
     for at, d in ((MBOX, bytes(32)), (HOOK, prog["hook"]), (CODE, prog["tx"]), (PSM, prog["seq"]), (FREQ, freq), (LIB, lib), (PICK, pick)):
         c.put(at, d)
     ctl = [0] * 40
     ctl[1], ctl[2], ctl[3], ctl[4], ctl[15] = len(prog["seq"]), 62, round(job["slot_us"] * MHZ), 22, a.dry
     ctl[6] = (((1 << a.stages) - 1) << 8 | 0x0F) << 16 | 0x7F18
+    ctl[16] = a.hot & 0xFFFFFFFF
     ctl[25] = 1 << 31 | (CARRIER[0] & 255) << 8 | CARRIER[1] & 255
     ctl[26] = 1 << 31 | IQ[0] & 1023 | (IQ[1] & 1023) << 16
     ctl[29] = queued = min(64, n)
@@ -139,11 +146,11 @@ def main():
     signal.signal(signal.SIGHUP, stop)
     c.ops([(3, IOCTL_AT, HOOK | 1), (3, MBOX + 4, CODE | 1), (3, MBOX, MAGIC)])
     c.poke()
-    t0, asked, why = time.time(), time.time(), ""
+    t0, asked, told, why = time.time(), time.time(), 0, ""
     try:
         while True:
             time.sleep(0.05)
-            slot, ended = c.get(CTL + 4 * 33, MBOX + 28)
+            slot, ended, warm = c.get(CTL + 4 * 33, MBOX + 28, CTL + 4 * 17)
             if ended:
                 break
             if not slot:
@@ -154,6 +161,9 @@ def main():
                     asked = time.time()
             if slot >= n:
                 break
+            if slot >= told + 250:
+                told = slot
+                print(f"{slot * job['slot_us'] / 1e6:4.0f} s: the chip is at {warm} C", flush=True)
             queued = max(queued, slot + 2)  # (slots that went by empty are gone)
             while queued < min(n, slot + 60):
                 c.put(PKT + 256 * (queued & 63), pkt[256 * queued:256 * queued + 256])
@@ -171,10 +181,12 @@ def main():
                 sys.exit("the program on the chip does not end: tools/sdr-down.sh, or switch the board off")
             time.sleep(0.02)
     s = c.get(*(CTL + 4 * i for i in range(40)))
+    if s[7] == 0x500:
+        why += "NO TEMPERATURE: its sensor does not answer; " if s[17] == 999 else f"TOO HOT at {s[17]} C; "
     bad = s[9] or s[11] or s[21] or s[28] or s[30] or s[8] != n or s[7] != 4
     print(f"{why}{s[8]} packets {'made, none sent (--dry)' if a.dry else 'sent'} in {s[33]} slots; late {s[30]}, empty {s[32]}, not in tune {s[28]}; at least {s[34] / MHZ / 1000:.2f} ms to spare; "
-          f"status {s[7]:#x}, bus fault {s[9]}, wrong in the PSM {s[11]}, in the library {s[21]}")
-    return 1 if bad and not why else 0
+          f"status {s[7]:#x}, bus fault {s[9]}, wrong in the PSM {s[11]}, in the library {s[21]}; the chip {s[19]} C before, {s[18]} C at most")
+    return 1 if s[7] == 0x500 or bad and not why else 0
 
 
 sys.exit(main())
