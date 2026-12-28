@@ -1,7 +1,7 @@
 # CYW43439: the Cardputer Zero's own Wi-Fi chip as a receiver
 
 The M5Stack Cardputer Zero (Raspberry Pi CM0) has an Infineon CYW43439 for its Wi-Fi, on SDIO. This makes it a 2.4 GHz receiver, with
-no adapter: **5 MS/s of 8-bit I/Q without a gap, and hops that begin at a given sample**. Receive only ([TX.md](TX.md): could it transmit?).
+no adapter: **5 MS/s of 8-bit I/Q without a gap, and hops that begin at a given sample**. It can also send ExpressLRS packets, experimentally: [TX.md](TX.md).
 
 Measured on one board, 2026-12-27 (details: [FINDINGS.md](FINDINGS.md)):
 
