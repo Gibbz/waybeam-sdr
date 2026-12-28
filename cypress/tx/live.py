@@ -5,7 +5,8 @@
   live.py PHRASE_FILE [--stdin] [--kbd DEVICE] [--ahead N] [--dry] [--stages N] [--hot C]
 
 PHRASE_FILE  its first line is the binding phrase (a file, so that it is in nobody's process list)
---stdin      the sticks are lines "CH1 CH2 CH3 CH4 AUX" on the input, 0..1023 each, AUX: bit 0 AUX1 .. bit 7 AUX8; at least 3 a second
+--stdin      the sticks are lines "CH1 CH2 CH3 CH4 AUX" on the input, 0..1023 each, AUX: bit 0 AUX1 .. bit 7 AUX8; at least 3 a second.
+             Nothing is sent until AUX1 is off, and until it has been off once on the air too, what is sent says disarmed
 --kbd        the keyboard, /dev/input/eventN; if not said the Cardputer's own. Nobody else gets its keys meanwhile
 --ahead      packets made before their time, 2 (if not said) or more: each is 20 ms more delay, and as much more time for a busy board
 --dry, --stages, --hot: as send.py
@@ -144,8 +145,21 @@ def main():
             raise Gone("the packet maker is gone")
         return w
 
-    c = send.Chip()
     rest = (MIDDLE, MIDDLE, 0, MIDDLE, 0)
+    source = Lines() if a.stdin else None
+    said = False
+    while source and (not source.last or source.last[4] & 1):
+        try:
+            source.get()
+        except Gone as e:
+            sys.exit(f"{e}: nothing was sent")
+        if source.quit:
+            sys.exit("the end of the input: nothing was sent")
+        if source.last and source.last[4] & 1 and not said:
+            print("waiting for AUX1 off (disarmed)", file=sys.stderr, flush=True)
+            said = True
+        time.sleep(0.004)
+    c = send.Chip()
     ring = send.start(c, job, lib, pick, b"".join(packet(k, rest) for k in range(a.ahead)), a)
 
     def stop(*_):
@@ -153,15 +167,18 @@ def main():
 
     for s in (signal.SIGTERM, signal.SIGHUP):
         signal.signal(s, stop)
-    queued, t0, asked, told, why, last = a.ahead, time.time(), time.time(), 0, "", None
+    queued, t0, asked, told, why, last, safe = a.ahead, time.time(), time.time(), 0, "", None, False
     try:
-        source = Lines() if a.stdin else Keys(a.kbd)
+        source = source or Keys(a.kbd)
         while True:
             time.sleep(0.004)
             slot, ended, warm = c.get(send.CTL + 4 * 33, send.MBOX + 28, send.CTL + 4 * 17)
             if ended:
                 break
             v = source.get()
+            safe |= not v[4] & 1  # (AUX1 can have gone on while the chip started: the first the receiver hears must not be armed)
+            if not safe:
+                v = rest
             if not slot:
                 if time.time() - t0 > 2:
                     raise RuntimeError("the program on the chip did not start")

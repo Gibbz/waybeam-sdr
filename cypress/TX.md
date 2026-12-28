@@ -25,6 +25,7 @@ sudo python3 live.py phrase.txt                         # the keys: live.py --he
 - W S throttle, A D yaw, I K pitch, J L roll. **Enter held for a second with the throttle at 0 arms, Space disarms and cuts the throttle at once.** Esc: disarmed, and the end.
 - It is made for the bench. A key is on or off, there is no telemetry, and the range is short. **Set up the receiver's failsafe and try it before anything can turn:** when the program ends in
   any other way than by Esc, that is what comes.
+- With `--stdin` it waits until the input says disarmed (AUX1 off) before it goes on the air, and once more after the chip has started.
 
 ## How a packet is made
 
